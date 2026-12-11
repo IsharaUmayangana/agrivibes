@@ -86,6 +86,7 @@ def test_field_state_question_calls_two_specialists_in_parallel(client, vector_s
 
     assert body["tools_called"] == ["save_requirements", "ask_farm_context_agent", "ask_weather_agent"]
     assert body["answer"].startswith("Your field got less green")
+    assert body["missing"] == []
 
 
 def test_knowledge_question_returns_fieldoracle_citations(client, vector_store):
@@ -132,6 +133,7 @@ def test_a_failing_specialist_does_not_end_the_chat(client, vector_store):
     assert body["answer"] == "The weather data is unavailable right now."
     assert body["findings"]["weather"]["summary"].startswith("This agent failed")
     assert body["findings"]["weather"]["data"] == {}
+    assert body["missing"] == ["weather"]
 
 
 def test_follow_up_keeps_the_conversation(client, vector_store):
@@ -316,3 +318,4 @@ def test_slow_weather_specialist_times_out(
     assert "timed out" in body["findings"]["weather"]["summary"]
     assert body["findings"]["weather"]["data"] == {}
     assert "unavailable" in body["answer"]
+    assert body["missing"] == ["weather"]

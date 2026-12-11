@@ -71,6 +71,16 @@ class ChatService:
         )
         if self.observability is not None and trace_id is not None:
             self.observability.record_events(trace_id, events)
+
+        findings = result.get("findings") or {}
+
+        missing = [
+            name
+            for name, finding in findings.items()
+            if not finding["data"]
+            and not finding["summary"].startswith("No field is saved yet")
+        ]
+
         return ChatResponse(
             message=message,
             user_id=user_id,
@@ -78,7 +88,8 @@ class ChatService:
             answer=result["messages"][-1].text,
             tools_called=tools_called(current_turn(result["messages"])),
             requirements=result.get("requirements"),
-            findings=result.get("findings") or {},
+            findings=findings,
+            missing=missing,
             trace_id=trace_id,
             guardrails=sorted({name for name, _ in events}),
         )
