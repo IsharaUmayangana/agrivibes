@@ -27,7 +27,7 @@ def calls(*tool_calls):
     )
 
 
-def use_orchestrator(vector_store, settings=None, moderate=None, **replies):
+def use_orchestrator(vector_store, settings=None, moderate=None, specialist_timeout_s=8.0, **replies):
     """Builds the real agents, each with a scripted model, and puts them behind POST /chat.
 
     Pass `settings` to add the guardrails those settings ask for (Lesson 3), and `moderate`
@@ -50,6 +50,7 @@ def use_orchestrator(vector_store, settings=None, moderate=None, **replies):
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate) if settings else [],
+        specialist_timeout_s=specialist_timeout_s,
     )
     service = ChatService(agent)
     app.dependency_overrides[get_chat_service] = lambda: service
@@ -268,3 +269,50 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
     assert "weather:\n46 mm of rain expected in 48 hours.\nData: {" in sent
     assert '"heavy_rain_expected": true' in sent
     assert f"knowledge:\nDo not spray before rain. [{passage}]" in sent
+
+
+def test_slow_weather_specialist_times_out(
+    client,
+    vector_store,
+    monkeypatch,
+):
+    class SlowWeatherAgent:
+        name = "slow_weather_agent"
+
+        async def ainvoke(self, *args, **kwargs):
+            await asyncio.sleep(0.2)
+            raise AssertionError(
+                "The specialist should have timed out"
+            )
+
+    monkeypatch.setattr(
+        "tests.test_chat.build_weather_agent",
+        lambda *args, **kwargs: SlowWeatherAgent(),
+    )
+
+    use_orchestrator(
+        vector_store,
+        specialist_timeout_s=0.02,
+        orchestrator=[
+            calls(("save_requirements", REQUIREMENTS)),
+            calls((
+                "ask_weather_agent",
+                {"task": "Rain last week"},
+            )),
+            AIMessage(
+                content=(
+                    "Weather information is unavailable "
+                    "because the specialist timed out."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "How much rain fell on my Minneriya field?",
+    )
+
+    assert "timed out" in body["findings"]["weather"]["summary"]
+    assert body["findings"]["weather"]["data"] == {}
+    assert "unavailable" in body["answer"]
