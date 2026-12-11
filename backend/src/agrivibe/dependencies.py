@@ -37,6 +37,7 @@ from agrivibe.db.vectorstore import create_vector_store
 from agrivibe.service.answering import AnswerService
 from agrivibe.service.chatting import ChatService
 from agrivibe.service.knowledge import KnowledgeService
+from agrivibe.core.tool_cache import ToolResultCache
 
 
 @lru_cache
@@ -110,13 +111,18 @@ def build_chat_service(settings: Settings, fieldsat: FieldSat) -> ChatService:
         The service behind POST /chat.
     """
     model = create_chat_model(settings)
+
+    tool_cache = ToolResultCache(
+        ttl_s=settings.tool_cache_ttl_s,
+    )
+
     # Lesson 3: the guardrails each agent needs (core/guardrails.py). GUARDRAILS=false leaves only the error counter.
     specialist_guards = specialist_guardrails(settings)
     weather_agent = build_weather_agent(
-        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-weather", fieldsat.prompt(WEATHER_PROMPT))]
+        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-weather", fieldsat.prompt(WEATHER_PROMPT))], cache=tool_cache
     )
     farm_context_agent = build_farm_context_agent(
-        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-farm-context", fieldsat.prompt(FARM_PROMPT))]
+        model, fieldsat, [*specialist_guards, *prompt_tracing(settings, "agrivibe-farm-context", fieldsat.prompt(FARM_PROMPT))], cache=tool_cache
     )
     # A second FieldOracle, without a checkpointer: as a specialist it starts fresh on every call.
     # It searches the same way /ask does: vector search, then the cross-encoder.

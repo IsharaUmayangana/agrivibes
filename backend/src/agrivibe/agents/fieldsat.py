@@ -13,6 +13,8 @@ from langchain_core.messages import ToolMessage
 from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
+from agrivibe.core.tool_cache import ToolResultCache
+
 
 @dataclass
 class FieldContext:
@@ -32,11 +34,38 @@ class FieldReport(BaseModel):
 class FieldSatReport(AgentMiddleware[AgentState, FieldContext]):
     """Pins every FieldSat call to the context's field, then builds the FieldReport."""
 
+    def __init__(self, cache: ToolResultCache | None = None):
+        super().__init__()
+        self.cache = cache
+
     async def awrap_tool_call(self, request, handler):
         """Runs the tool on the context's field, whatever field_id the model wrote."""
+
         context = cast(FieldContext, request.runtime.context)  # the type checker cannot see it from here
-        args = {**request.tool_call["args"], "field_id": context.field_id}
-        return await handler(request.override(tool_call={**request.tool_call, "args": args}))
+
+        # Never trust a field_id supplied by the model.
+        args = {
+            **request.tool_call["args"],
+            "field_id": context.field_id
+        }
+
+        overridden_request = request.override(
+            tool_call={
+                **request.tool_call,
+                "args": args,
+            }
+        )
+
+        # No cache configured: preserve original behavior.
+        if self.cache is None:
+            return await handler(overridden_request)
+
+        return await self.cache.get_or_call(
+            tool_name=request.tool_call["name"],
+            args=args,
+            call=lambda: handler(overridden_request),
+            tool_call_id=request.tool_call["id"]
+        )
 
     def after_agent(self, state: AgentState, runtime: Runtime[FieldContext]) -> dict:
         """Builds the FieldReport once the agent has finished."""

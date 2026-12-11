@@ -1,0 +1,156 @@
+
+import asyncio
+from types import SimpleNamespace
+
+from langchain_core.messages import ToolMessage
+
+from agrivibe.agents.fieldsat import FieldContext, FieldSatReport
+from agrivibe.core.tool_cache import ToolResultCache
+
+
+class FakeToolRequest:
+    """Minimal stand-in for a LangChain tool-call request."""
+
+    def __init__(self, tool_call, field_id):
+        self.tool_call = tool_call
+        self.runtime = SimpleNamespace(
+            context=FieldContext(field_id=field_id)
+        )
+
+    def override(self, *, tool_call):
+        updated = FakeToolRequest(
+            tool_call=tool_call,
+            field_id=self.runtime.context.field_id,
+        )
+        return updated
+
+
+def test_fieldsat_middleware_reuses_cached_weather():
+    cache = ToolResultCache(ttl_s=60)
+    middleware = FieldSatReport(cache=cache)
+
+    actual_calls = []
+
+    async def fake_handler(request):
+        args = request.tool_call["args"]
+        actual_calls.append(args.copy())
+
+        return ToolMessage(
+            content="Weather data",
+            tool_call_id=request.tool_call["id"],
+            artifact={
+                "structured_content": {
+                    "field_id": args["field_id"],
+                    "rain_mm": 12,
+                }
+            },
+        )
+
+    async def call_weather(call_id, trusted_field):
+        request = FakeToolRequest(
+            tool_call={
+                "name": "get_weather_context",
+                "id": call_id,
+                "args": {
+                    "field_id": "UNTRUSTED-FIELD",
+                },
+            },
+            field_id=trusted_field,
+        )
+
+        return await middleware.awrap_tool_call(
+            request,
+            fake_handler,
+        )
+
+    async def scenario():
+        # First call executes the real handler.
+        first = await call_weather("call_001", "SL-PADDY-01")
+
+        # Second call should reuse the cached result.
+        second = await call_weather("call_002", "SL-PADDY-01")
+
+        assert len(actual_calls) == 1
+
+        # Runtime context wins over model-supplied field_id.
+        assert actual_calls[0]["field_id"] == "SL-PADDY-01"
+
+        # Cached data is preserved.
+        assert first.artifact == second.artifact
+
+        # Each result belongs to the correct tool invocation.
+        assert first.tool_call_id == "call_001"
+        assert second.tool_call_id == "call_002"
+
+        # A different field must produce a new MCP request.
+        third = await call_weather("call_003", "SL-PADDY-02")
+
+        assert len(actual_calls) == 2
+        assert third.artifact["structured_content"]["field_id"] == (
+            "SL-PADDY-02"
+        )
+
+    asyncio.run(scenario())
+
+
+def test_fieldsat_middleware_does_not_cache_failures():
+    cache = ToolResultCache(ttl_s=60)
+    middleware = FieldSatReport(cache=cache)
+
+    calls = [0]
+
+    async def fake_handler(request):
+        calls[0] += 1
+
+        if calls[0] == 1:
+            return ToolMessage(
+                content="FieldSat temporarily unavailable",
+                tool_call_id=request.tool_call["id"],
+                status="error",
+            )
+
+        return ToolMessage(
+            content="Weather data recovered",
+            tool_call_id=request.tool_call["id"],
+            artifact={
+                "structured_content": {"rain_mm": 12}
+            },
+        )
+
+    async def scenario():
+        def make_request(call_id):
+            return FakeToolRequest(
+                tool_call={
+                    "name": "get_weather_context",
+                    "id": call_id,
+                    "args": {},
+                },
+                field_id="SL-PADDY-01",
+            )
+
+        first = await middleware.awrap_tool_call(
+            make_request("call_001"),
+            fake_handler,
+        )
+
+        second = await middleware.awrap_tool_call(
+            make_request("call_002"),
+            fake_handler,
+        )
+
+        assert first.status == "error"
+        assert second.status == "success"
+
+        # Failure must not prevent the retry from calling FieldSat.
+        assert calls[0] == 2
+
+        third = await middleware.awrap_tool_call(
+            make_request("call_003"),
+            fake_handler,
+        )
+
+        # The successful second response is now cached.
+        assert calls[0] == 2
+        assert third.tool_call_id == "call_003"
+
+    asyncio.run(scenario())
