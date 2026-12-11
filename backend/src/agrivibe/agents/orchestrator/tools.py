@@ -41,7 +41,11 @@ def as_text(finding: Finding) -> str:
 
 def failed(error: Exception) -> Finding:
     """The finding for a specialist that raised, so one broken specialist does not end the whole answer."""
-    return Finding(summary=f"This agent failed and returned nothing ({error}).", data={})
+    return Finding(
+        summary=f"This agent failed and returned nothing ({error}).",
+        data={},
+        status="failed",
+    )
 
 
 def save_finding(name: str, finding: Finding, runtime: ToolRuntime) -> Command:
@@ -139,6 +143,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                     "Its information is unavailable."
                 ),
                 data={},
+                status="timeout",
             )
 
         except Exception as error:
@@ -207,6 +212,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                     "Knowledge evidence is unavailable."
                 ),
                 data={},
+                status="timeout",
             )
 
         except Exception as error:

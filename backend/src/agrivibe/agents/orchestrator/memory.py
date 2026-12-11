@@ -9,7 +9,7 @@
 """
 
 from dataclasses import dataclass
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, Literal
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
@@ -36,6 +36,7 @@ class Finding(TypedDict):
 
     summary: str
     data: dict[str, Any]  # FieldSat's reply, or FieldOracle's found and citations; empty if it failed
+    status: NotRequired[Literal["failed", "timeout"]]
 
 
 def merge_findings(current: dict[str, Finding], update: dict[str, Finding]) -> dict[str, Finding]:

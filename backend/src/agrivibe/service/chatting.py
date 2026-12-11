@@ -77,8 +77,7 @@ class ChatService:
         missing = [
             name
             for name, finding in findings.items()
-            if not finding["data"]
-            and not finding["summary"].startswith("No field is saved yet")
+            if finding.get("status") in {"failed", "timeout"}
         ]
 
         return ChatResponse(

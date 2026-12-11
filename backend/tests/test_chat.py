@@ -210,6 +210,7 @@ def test_a_new_message_clears_findings_but_keeps_requirements(client, vector_sto
         "knowledge": {"summary": "The knowledge base does not cover this.", "data": {"found": False, "citations": []}}
     }
     assert second["requirements"] == REQUIREMENTS
+    assert second["missing"] == []
 
 
 def test_the_farm_is_remembered_in_a_new_conversation(client, vector_store):
