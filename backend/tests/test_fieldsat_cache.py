@@ -154,3 +154,78 @@ def test_fieldsat_middleware_does_not_cache_failures():
         assert third.tool_call_id == "call_003"
 
     asyncio.run(scenario())
+
+
+def test_ten_concurrent_fieldsat_requests_keep_fields_isolated():
+    cache = ToolResultCache(ttl_s=60)
+    middleware = FieldSatReport(cache=cache)
+
+    actual_calls = []
+
+    async def fake_handler(request):
+        args = request.tool_call["args"]
+        field_id = args["field_id"]
+
+        # Simulate overlapping external MCP requests.
+        await asyncio.sleep(0.02)
+
+        actual_calls.append(field_id)
+
+        return ToolMessage(
+            content=f"Weather for {field_id}",
+            tool_call_id=request.tool_call["id"],
+            artifact={
+                "structured_content": {
+                    "field_id": field_id,
+                    "rain_mm": len(field_id),
+                }
+            },
+        )
+
+    async def request_weather(index):
+        field_id = f"SL-PADDY-{index:02d}"
+        call_id = f"call_{index}"
+
+        request = FakeToolRequest(
+            tool_call={
+                "name": "get_weather_context",
+                "id": call_id,
+                "args": {
+                    "field_id": "UNTRUSTED-FIELD",
+                },
+            },
+            field_id=field_id,
+        )
+
+        response = await middleware.awrap_tool_call(
+            request,
+            fake_handler,
+        )
+
+        return field_id, call_id, response
+
+    async def scenario():
+        results = await asyncio.gather(
+            *(request_weather(i) for i in range(10))
+        )
+
+        assert len(results) == 10
+        assert len(actual_calls) == 10
+
+        for expected_field, expected_call_id, response in results:
+            assert response.status == "success"
+
+            assert response.tool_call_id == expected_call_id
+
+            assert (
+                response.artifact["structured_content"]["field_id"]
+                == expected_field
+            )
+
+        # Every field was sent to the external handler exactly once.
+        assert set(actual_calls) == {
+            f"SL-PADDY-{i:02d}"
+            for i in range(10)
+        }
+
+    asyncio.run(scenario())
