@@ -474,3 +474,104 @@ def test_advisory_success_preserves_previous_specialist_failure(
     advisory_input = models["advisory"].received[0][-1].text
     assert "weather:" in advisory_input
     assert "This agent failed" in advisory_input
+
+
+
+def test_satellite_source_failure_is_not_treated_as_success(
+    client, vector_store
+):
+    failed_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SAT-FAIL",
+    }
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", failed_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check satellite NDVI trend"},
+            )),
+            AIMessage(
+                content="Satellite evidence is unavailable."
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SAT-FAIL",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(
+                content=(
+                    "The satellite source is unavailable. "
+                    "I cannot assess the NDVI trend."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SAT-FAIL field stressed?",
+    )
+
+    assert body["missing"] == ["farm_context"]
+    assert body["findings"]["farm_context"]["data"] == {}
+    assert "Farm Context" in body["answer"]
+
+
+def test_satellite_source_failure_is_not_treated_as_success(
+    client, vector_store
+):
+    failed_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SAT-FAIL",
+    }
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", failed_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check satellite NDVI trend"},
+            )),
+            AIMessage(
+                content="Satellite evidence is unavailable."
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SAT-FAIL",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(
+                content=(
+                    "The satellite source is unavailable. "
+                    "I cannot assess the NDVI trend."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SAT-FAIL field stressed?",
+    )
+
+    assert body["missing"] == ["farm_context"]
+    assert body["findings"]["farm_context"]["data"] == {}
+    assert "Farm Context" in body["answer"]
+    assert body["tools_called"] == [
+        "save_requirements",
+        "ask_farm_context_agent",
+    ]
+    assert "unavailable" in body["answer"].lower()
+    assert "The answer may be incomplete." in body["answer"]

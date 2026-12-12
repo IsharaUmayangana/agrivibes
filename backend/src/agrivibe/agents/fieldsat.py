@@ -6,7 +6,7 @@ writes the summary.
 """
 
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain_core.messages import ToolMessage
@@ -29,6 +29,7 @@ class FieldReport(BaseModel):
     field_id: str  # from the context
     summary: str  # the agent's last message, in its own words
     data: dict[str, Any] | None  # FieldSat's reply, exactly as the server sent it. None if the tool failed.
+    status: Literal["failed"] | None = None  # "failed" if the tool failed, None if it succeeded
 
 
 class FieldSatReport(AgentMiddleware[AgentState, FieldContext]):
@@ -68,11 +69,43 @@ class FieldSatReport(AgentMiddleware[AgentState, FieldContext]):
         )
 
     def after_agent(self, state: AgentState, runtime: Runtime[FieldContext]) -> dict:
-        """Builds the FieldReport once the agent has finished."""
-        replies = [m for m in state["messages"] if isinstance(m, ToolMessage) and m.artifact]
+        """Builds the FieldReport once the agent has finished and preserve underlying tool failures."""
+
+        tool_replies = [
+            message
+            for message in state["messages"]
+            if isinstance(message, ToolMessage)
+        ]
+
+        # A tool can fail even when the specialist agent itself
+        # successfully generates its final explanation.
+        tool_failed = any(
+            message.status == "error"
+            for message in tool_replies
+        )
+
+        successful_replies = [
+            message
+            for message in tool_replies
+            if (
+                message.status == "success"
+                and isinstance(message.artifact, dict)
+                and message.artifact.get("structured_content") is not None
+            )
+        ]
+
+        # Never use evidence from an earlier successful call
+        # to conceal a later tool failure.
+        data = (
+            successful_replies[-1].artifact["structured_content"]
+            if successful_replies and not tool_failed
+            else None
+        )
+
         report = FieldReport(
             field_id=runtime.context.field_id,
             summary=state["messages"][-1].text,
-            data=replies[-1].artifact["structured_content"] if replies else None,
+            data=data,
+            status="failed" if tool_failed else None
         )
         return {"structured_response": report}

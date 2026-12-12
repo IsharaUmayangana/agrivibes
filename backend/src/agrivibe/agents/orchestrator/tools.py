@@ -130,6 +130,9 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 data=report.data or {}
             )
 
+            if report.status == "failed":
+                finding.status = "failed"
+
         except TimeoutError:
             logger.warning(
                 "%s timed out after %.1f seconds",
