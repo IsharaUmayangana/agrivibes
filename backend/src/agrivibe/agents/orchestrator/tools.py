@@ -131,7 +131,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
             )
 
             if report.status == "failed":
-                finding.status = "failed"
+                finding["status"] = "failed"
 
         except TimeoutError:
             logger.warning(

@@ -576,6 +576,14 @@ def test_satellite_source_failure_is_not_treated_as_success(
     assert "unavailable" in body["answer"].lower()
     assert "The answer may be incomplete." in body["answer"]
 
+    assert "The satellite source is unavailable" in (
+        body["findings"]["farm_context"]["summary"]
+    )
+
+    assert "AttributeError" not in (
+        body["findings"]["farm_context"]["summary"]
+    )
+
 
 
 def test_weather_source_failure_is_not_treated_as_success(
@@ -628,3 +636,9 @@ def test_weather_source_failure_is_not_treated_as_success(
     assert "unavailable" in body["answer"].lower()
     assert "Weather" in body["answer"]
     assert "The answer may be incomplete." in body["answer"]
+    assert "The weather source is unavailable" in (
+        body["findings"]["weather"]["summary"]
+    )
+    assert "AttributeError" not in (
+        body["findings"]["weather"]["summary"]
+    )
