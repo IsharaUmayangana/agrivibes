@@ -90,7 +90,7 @@ class ChatService:
             answer += (
                 f"\n\nNote: Information from the following "
                 f"specialist(s) was unavailable: {unavailable}. "
-                "The answer may be incomplete"
+                "The answer may be incomplete."
             )
 
         return ChatResponse(

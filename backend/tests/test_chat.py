@@ -351,3 +351,63 @@ def test_advisory_failure_is_reported_as_missing(
     )
     assert "Advisory" in body["answer"]
     assert "unavailable" in body["answer"]
+
+
+
+def test_advisory_success_preserves_previous_specialist_failure(
+    client, vector_store
+):
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", REQUIREMENTS)),
+            calls((
+                "ask_weather_agent",
+                {"task": "Check rain before spraying"},
+            )),
+            calls((
+                "ask_advisory_agent",
+                {"decision": "Should the farmer spray today?"},
+            )),
+        ],
+        weather=[],  # Weather Agent raises an exception.
+        advisory=[
+            AIMessage(
+                content=(
+                    "I cannot confirm whether spraying is safe "
+                    "without the latest weather information."
+                )
+            )
+        ],
+    )
+
+    body = chat(
+        client,
+        "Should I spray my Minneriya field today?",
+    )
+
+    # Weather failed, even though Advisory succeeded.
+    assert body["missing"] == ["weather"]
+
+    assert body["findings"]["weather"]["status"] not in (
+        "success",
+    ) if "status" in body["findings"]["weather"] else True
+
+    # Successful Advisory execution does not add a failure finding.
+    assert "advisory" not in body["findings"]
+
+    # Advisory actually ran and completed successfully.
+    assert models["advisory"].calls == 1
+    assert body["tools_called"][-1] == "ask_advisory_agent"
+
+    # The farmer receives the response plus a missing-evidence warning.
+    assert body["answer"].startswith(
+        "I cannot confirm whether spraying is safe"
+    )
+    assert "Weather" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
+
+    # Advisory was informed that Weather had failed.
+    advisory_input = models["advisory"].received[0][-1].text
+    assert "weather:" in advisory_input
+    assert "This agent failed" in advisory_input
