@@ -575,3 +575,56 @@ def test_satellite_source_failure_is_not_treated_as_success(
     ]
     assert "unavailable" in body["answer"].lower()
     assert "The answer may be incomplete." in body["answer"]
+
+
+
+def test_weather_source_failure_is_not_treated_as_success(
+    client, vector_store
+):
+    failed_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-WEATHER-FAIL",
+    }
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", failed_requirements)),
+            calls((
+                "ask_weather_agent",
+                {"task": "Check recent rain and forecast"},
+            )),
+            AIMessage(
+                content="Weather evidence is unavailable."
+            ),
+        ],
+        weather=[
+            calls((
+                "get_weather_context",
+                {"field_id": "SL-PADDY-WEATHER-FAIL"},
+            )),
+            AIMessage(
+                content=(
+                    "The weather source is unavailable. "
+                    "I cannot verify recent rainfall."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "What is the rainfall forecast for "
+        "SL-PADDY-WEATHER-FAIL?",
+    )
+
+    assert body["tools_called"] == [
+        "save_requirements",
+        "ask_weather_agent",
+    ]
+
+    assert body["missing"] == ["weather"]
+    assert body["findings"]["weather"]["data"] == {}
+    assert "unavailable" in body["answer"].lower()
+    assert "Weather" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
