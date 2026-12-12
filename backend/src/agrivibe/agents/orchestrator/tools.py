@@ -222,7 +222,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
 
     # return_direct: the Advisory Agent's answer is the reply. The orchestrator does not reword it.
     @tool(parse_docstring=True, return_direct=True)
-    async def ask_advisory_agent(decision: str, runtime: ToolRuntime[FarmerContext, AgriVibeState]) -> str:
+    async def ask_advisory_agent(decision: str, runtime: ToolRuntime[FarmerContext, AgriVibeState]) -> str | Command:
         """Ask the Advisory Agent for the final recommendation on a decision, such as whether to spray or fertilise this week.
 
         Call it last and on its own, after the specialists the decision needs. It reads their findings
@@ -248,13 +248,20 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 "advisory specialist timed out after %.1f seconds",
                 specialist_timeout_s,
             )
-            return (
-                "The advisory specialist timed out. "
-                "A complete recommendation is unavailable."
+            finding = Finding(
+                summary=(
+                    f"The advisory specialist timed out after "
+                    f"{specialist_timeout_s:g} seconds. "
+                    "A complete recommendation is unavailable."
+                ),
+                data={},
+                status="timeout",
             )
         
         except Exception as error:
             logger.exception("%s failed", advisory_agent.name)
-            return failed(error)["summary"]
+            finding = failed(error)
+
+        return save_finding("advisory", finding, runtime)
 
     return [ask_weather_agent, ask_farm_context_agent, ask_knowledge_agent, ask_advisory_agent]

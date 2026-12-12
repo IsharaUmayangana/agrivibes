@@ -130,7 +130,8 @@ def test_a_failing_specialist_does_not_end_the_chat(client, vector_store):
 
     body = chat(client, "Has it rained on my Minneriya field?")
 
-    assert body["answer"] == "The weather data is unavailable right now."
+    assert body["answer"].startswith("The weather data is unavailable right now.")
+    assert "Weather" in body["answer"]
     assert body["findings"]["weather"]["summary"].startswith("This agent failed")
     assert body["findings"]["weather"]["data"] == {}
     assert body["missing"] == ["weather"]
@@ -272,6 +273,8 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
     assert "weather:\n46 mm of rain expected in 48 hours.\nData: {" in sent
     assert '"heavy_rain_expected": true' in sent
     assert f"knowledge:\nDo not spray before rain. [{passage}]" in sent
+    assert body["missing"] == []
+    assert "advisory" not in body["findings"]
 
 
 def test_slow_weather_specialist_times_out(
@@ -320,3 +323,31 @@ def test_slow_weather_specialist_times_out(
     assert body["findings"]["weather"]["data"] == {}
     assert "unavailable" in body["answer"]
     assert body["missing"] == ["weather"]
+
+
+def test_advisory_failure_is_reported_as_missing(
+    client, vector_store
+):
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_advisory_agent",
+                {"decision": "Should I spray today?"},
+            )),
+        ],
+        advisory=[],  # No replies -> specialist raises
+    )
+
+    body = chat(
+        client,
+        "Should I spray my field today?",
+    )
+
+    assert "advisory" in body["missing"]
+    assert body["findings"]["advisory"]["data"] == {}
+    assert body["findings"]["advisory"]["summary"].startswith(
+        "This agent failed"
+    )
+    assert "Advisory" in body["answer"]
+    assert "unavailable" in body["answer"]
