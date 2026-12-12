@@ -71,14 +71,37 @@ class ChatService:
         )
         if self.observability is not None and trace_id is not None:
             self.observability.record_events(trace_id, events)
+
+        findings = result.get("findings") or {}
+
+        missing = [
+            name
+            for name, finding in findings.items()
+            if finding.get("status") in {"failed", "timeout"}
+        ]
+
+        answer = result["messages"][-1].text
+
+        if missing:
+            unavailable = ", ".join(
+                name.replace("_", " ").title()
+                for name in missing
+            )
+            answer += (
+                f"\n\nNote: Information from the following "
+                f"specialist(s) was unavailable: {unavailable}. "
+                "The answer may be incomplete."
+            )
+
         return ChatResponse(
             message=message,
             user_id=user_id,
             thread_id=thread_id,
-            answer=result["messages"][-1].text,
+            answer=answer,
             tools_called=tools_called(current_turn(result["messages"])),
             requirements=result.get("requirements"),
-            findings=result.get("findings") or {},
+            findings=findings,
+            missing=missing,
             trace_id=trace_id,
             guardrails=sorted({name for name, _ in events}),
         )

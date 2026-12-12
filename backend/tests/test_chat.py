@@ -27,7 +27,7 @@ def calls(*tool_calls):
     )
 
 
-def use_orchestrator(vector_store, settings=None, moderate=None, **replies):
+def use_orchestrator(vector_store, settings=None, moderate=None, specialist_timeout_s=8.0, **replies):
     """Builds the real agents, each with a scripted model, and puts them behind POST /chat.
 
     Pass `settings` to add the guardrails those settings ask for (Lesson 3), and `moderate`
@@ -50,6 +50,7 @@ def use_orchestrator(vector_store, settings=None, moderate=None, **replies):
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate) if settings else [],
+        specialist_timeout_s=specialist_timeout_s,
     )
     service = ChatService(agent)
     app.dependency_overrides[get_chat_service] = lambda: service
@@ -85,6 +86,7 @@ def test_field_state_question_calls_two_specialists_in_parallel(client, vector_s
 
     assert body["tools_called"] == ["save_requirements", "ask_farm_context_agent", "ask_weather_agent"]
     assert body["answer"].startswith("Your field got less green")
+    assert body["missing"] == []
 
 
 def test_knowledge_question_returns_fieldoracle_citations(client, vector_store):
@@ -128,9 +130,11 @@ def test_a_failing_specialist_does_not_end_the_chat(client, vector_store):
 
     body = chat(client, "Has it rained on my Minneriya field?")
 
-    assert body["answer"] == "The weather data is unavailable right now."
+    assert body["answer"].startswith("The weather data is unavailable right now.")
+    assert "Weather" in body["answer"]
     assert body["findings"]["weather"]["summary"].startswith("This agent failed")
     assert body["findings"]["weather"]["data"] == {}
+    assert body["missing"] == ["weather"]
 
 
 def test_follow_up_keeps_the_conversation(client, vector_store):
@@ -207,6 +211,7 @@ def test_a_new_message_clears_findings_but_keeps_requirements(client, vector_sto
         "knowledge": {"summary": "The knowledge base does not cover this.", "data": {"found": False, "citations": []}}
     }
     assert second["requirements"] == REQUIREMENTS
+    assert second["missing"] == []
 
 
 def test_the_farm_is_remembered_in_a_new_conversation(client, vector_store):
@@ -268,3 +273,305 @@ def test_a_decision_ends_with_the_advisory_agent(client, vector_store):
     assert "weather:\n46 mm of rain expected in 48 hours.\nData: {" in sent
     assert '"heavy_rain_expected": true' in sent
     assert f"knowledge:\nDo not spray before rain. [{passage}]" in sent
+    assert body["missing"] == []
+    assert "advisory" not in body["findings"]
+
+
+def test_slow_weather_specialist_times_out(
+    client,
+    vector_store,
+    monkeypatch,
+):
+    class SlowWeatherAgent:
+        name = "slow_weather_agent"
+
+        async def ainvoke(self, *args, **kwargs):
+            await asyncio.sleep(0.2)
+            raise AssertionError(
+                "The specialist should have timed out"
+            )
+
+    monkeypatch.setattr(
+        "tests.test_chat.build_weather_agent",
+        lambda *args, **kwargs: SlowWeatherAgent(),
+    )
+
+    use_orchestrator(
+        vector_store,
+        specialist_timeout_s=0.02,
+        orchestrator=[
+            calls(("save_requirements", REQUIREMENTS)),
+            calls((
+                "ask_weather_agent",
+                {"task": "Rain last week"},
+            )),
+            AIMessage(
+                content=(
+                    "Weather information is unavailable "
+                    "because the specialist timed out."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "How much rain fell on my Minneriya field?",
+    )
+
+    assert "timed out" in body["findings"]["weather"]["summary"]
+    assert body["findings"]["weather"]["data"] == {}
+    assert "unavailable" in body["answer"]
+    assert body["missing"] == ["weather"]
+
+
+def test_slow_satellite_tool_times_out_farm_context(
+    client, vector_store
+):
+    slow_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SLOW",
+    }
+
+    _, models = use_orchestrator(
+        vector_store,
+        specialist_timeout_s=0.05,
+        orchestrator=[
+            calls(("save_requirements", slow_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check the NDVI trend over 14 days"},
+            )),
+            AIMessage(
+                content=(
+                    "Satellite analysis is unavailable. "
+                    "I cannot reliably assess field stress."
+                )
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SLOW",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(content="The satellite analysis is complete."),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SLOW field stressed?",
+    )
+
+    # The farm-context specialist attempted its tool.
+    assert models["farm_context"].calls >= 1
+
+    # The 350 ms satellite operation exceeded the 50 ms deadline.
+    assert body["missing"] == ["farm_context"]
+
+    assert "timed out" in (
+        body["findings"]["farm_context"]["summary"]
+    )
+
+    assert body["findings"]["farm_context"]["data"] == {}
+
+    # The orchestrator continued and returned a farmer-facing answer.
+    assert body["answer"].startswith(
+        "Satellite analysis is unavailable."
+    )
+
+    assert "Farm Context" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
+
+
+
+def test_advisory_failure_is_reported_as_missing(
+    client, vector_store
+):
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_advisory_agent",
+                {"decision": "Should I spray today?"},
+            )),
+        ],
+        advisory=[],  # No replies -> specialist raises
+    )
+
+    body = chat(
+        client,
+        "Should I spray my field today?",
+    )
+
+    assert "advisory" in body["missing"]
+    assert body["findings"]["advisory"]["data"] == {}
+    assert body["findings"]["advisory"]["summary"].startswith(
+        "This agent failed"
+    )
+    assert "Advisory" in body["answer"]
+    assert "unavailable" in body["answer"]
+
+
+
+def test_advisory_success_preserves_previous_specialist_failure(
+    client, vector_store
+):
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", REQUIREMENTS)),
+            calls((
+                "ask_weather_agent",
+                {"task": "Check rain before spraying"},
+            )),
+            calls((
+                "ask_advisory_agent",
+                {"decision": "Should the farmer spray today?"},
+            )),
+        ],
+        weather=[],  # Weather Agent raises an exception.
+        advisory=[
+            AIMessage(
+                content=(
+                    "I cannot confirm whether spraying is safe "
+                    "without the latest weather information."
+                )
+            )
+        ],
+    )
+
+    body = chat(
+        client,
+        "Should I spray my Minneriya field today?",
+    )
+
+    # Weather failed, even though Advisory succeeded.
+    assert body["missing"] == ["weather"]
+
+    assert body["findings"]["weather"]["status"] not in (
+        "success",
+    ) if "status" in body["findings"]["weather"] else True
+
+    # Successful Advisory execution does not add a failure finding.
+    assert "advisory" not in body["findings"]
+
+    # Advisory actually ran and completed successfully.
+    assert models["advisory"].calls == 1
+    assert body["tools_called"][-1] == "ask_advisory_agent"
+
+    # The farmer receives the response plus a missing-evidence warning.
+    assert body["answer"].startswith(
+        "I cannot confirm whether spraying is safe"
+    )
+    assert "Weather" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
+
+    # Advisory was informed that Weather had failed.
+    advisory_input = models["advisory"].received[0][-1].text
+    assert "weather:" in advisory_input
+    assert "This agent failed" in advisory_input
+
+
+
+def test_satellite_source_failure_is_not_treated_as_success(
+    client, vector_store
+):
+    failed_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SAT-FAIL",
+    }
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", failed_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check satellite NDVI trend"},
+            )),
+            AIMessage(
+                content="Satellite evidence is unavailable."
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SAT-FAIL",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(
+                content=(
+                    "The satellite source is unavailable. "
+                    "I cannot assess the NDVI trend."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SAT-FAIL field stressed?",
+    )
+
+    assert body["missing"] == ["farm_context"]
+    assert body["findings"]["farm_context"]["data"] == {}
+    assert "Farm Context" in body["answer"]
+
+
+def test_satellite_source_failure_is_not_treated_as_success(
+    client, vector_store
+):
+    failed_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SAT-FAIL",
+    }
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", failed_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check satellite NDVI trend"},
+            )),
+            AIMessage(
+                content="Satellite evidence is unavailable."
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SAT-FAIL",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(
+                content=(
+                    "The satellite source is unavailable. "
+                    "I cannot assess the NDVI trend."
+                )
+            ),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SAT-FAIL field stressed?",
+    )
+
+    assert body["missing"] == ["farm_context"]
+    assert body["findings"]["farm_context"]["data"] == {}
+    assert "Farm Context" in body["answer"]
+    assert body["tools_called"] == [
+        "save_requirements",
+        "ask_farm_context_agent",
+    ]
+    assert "unavailable" in body["answer"].lower()
+    assert "The answer may be incomplete." in body["answer"]

@@ -4,9 +4,10 @@ from langchain_core.language_models import BaseChatModel
 from agrivibe.agents.farm_context.prompts import SYSTEM_PROMPT
 from agrivibe.agents.fieldsat import FieldContext, FieldSatReport
 from agrivibe.core.mcp import FieldSat, pick_tools
+from agrivibe.core.tool_cache import ToolResultCache
 
 
-def build_farm_context_agent(model: BaseChatModel, fieldsat: FieldSat, guardrails=()):
+def build_farm_context_agent(model: BaseChatModel, fieldsat: FieldSat, guardrails=(), cache: ToolResultCache | None = None):
     """Builds the Farm Context Agent: satellite field health for one field, from FieldSat.
 
     Args:
@@ -23,7 +24,7 @@ def build_farm_context_agent(model: BaseChatModel, fieldsat: FieldSat, guardrail
         model,
         tools=pick_tools(fieldsat.tools, "get_satellite_analysis"),
         system_prompt=fieldsat.prompt(SYSTEM_PROMPT),
-        middleware=[*guardrails, FieldSatReport()],  # guardrails wrap the FieldSat calls
+        middleware=[*guardrails, FieldSatReport(cache=cache)],  # guardrails wrap the FieldSat calls
         context_schema=FieldContext,
         name="farm_context_agent",
     )
