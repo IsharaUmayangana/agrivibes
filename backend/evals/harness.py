@@ -26,6 +26,7 @@ from agrivibe.core.guardrails import (
     specialist_guardrails,
 )
 from agrivibe.core.llm import create_chat_model
+from agrivibe.core.tool_cache import ToolResultCache
 from agrivibe.service.chatting import ChatService
 from tests.fakes import FakeVectorStore, load_fake_fieldsat
 
@@ -55,6 +56,9 @@ def load_items(subset: str) -> list[Item]:
 async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
     """The production agent graph with the real model and production guardrails, in the frozen world."""
     model = create_chat_model(settings)
+    tool_cache = ToolResultCache(
+        ttl_s=settings.tool_cache_ttl_s
+    )
     fieldsat = await load_fake_fieldsat()
     if use_pinecone:
         from agrivibe.db.vectorstore import create_vector_store
@@ -68,13 +72,14 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
     orchestrator = build_orchestrator(
         model,
         fieldsat,
-        build_weather_agent(model, fieldsat, guards),
-        build_farm_context_agent(model, fieldsat, guards),
+        build_weather_agent(model, fieldsat, guards, cache=tool_cache),
+        build_farm_context_agent(model, fieldsat, guards, cache=tool_cache),
         build_fieldoracle_agent(model, vector_store, k=settings.search_k),
         build_advisory_agent(model, advisory_guardrails(settings)),
         checkpointer=InMemorySaver(),
         store=InMemoryStore(),
         guardrails=orchestrator_guardrails(settings, moderate),
+        specialist_timeout_s=settings.specialist_timeout_s,
     )
     return ChatService(orchestrator)
 
