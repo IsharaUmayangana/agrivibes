@@ -325,6 +325,69 @@ def test_slow_weather_specialist_times_out(
     assert body["missing"] == ["weather"]
 
 
+def test_slow_satellite_tool_times_out_farm_context(
+    client, vector_store
+):
+    slow_requirements = {
+        **REQUIREMENTS,
+        "field_id": "SL-PADDY-SLOW",
+    }
+
+    _, models = use_orchestrator(
+        vector_store,
+        specialist_timeout_s=0.05,
+        orchestrator=[
+            calls(("save_requirements", slow_requirements)),
+            calls((
+                "ask_farm_context_agent",
+                {"task": "Check the NDVI trend over 14 days"},
+            )),
+            AIMessage(
+                content=(
+                    "Satellite analysis is unavailable. "
+                    "I cannot reliably assess field stress."
+                )
+            ),
+        ],
+        farm_context=[
+            calls((
+                "get_satellite_analysis",
+                {
+                    "field_id": "SL-PADDY-SLOW",
+                    "comparison_days": 14,
+                },
+            )),
+            AIMessage(content="The satellite analysis is complete."),
+        ],
+    )
+
+    body = chat(
+        client,
+        "Is my SL-PADDY-SLOW field stressed?",
+    )
+
+    # The farm-context specialist attempted its tool.
+    assert models["farm_context"].calls >= 1
+
+    # The 350 ms satellite operation exceeded the 50 ms deadline.
+    assert body["missing"] == ["farm_context"]
+
+    assert "timed out" in (
+        body["findings"]["farm_context"]["summary"]
+    )
+
+    assert body["findings"]["farm_context"]["data"] == {}
+
+    # The orchestrator continued and returned a farmer-facing answer.
+    assert body["answer"].startswith(
+        "Satellite analysis is unavailable."
+    )
+
+    assert "Farm Context" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
+
+
+
 def test_advisory_failure_is_reported_as_missing(
     client, vector_store
 ):

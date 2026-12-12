@@ -19,6 +19,7 @@ async def main(question: str, user_id: str) -> None:
 
     print(f"guardrails: {'on' if settings.guardrails else 'OFF'}")
     print(f"tools:      {' → '.join(reply.tools_called) or '(none)'}")
+    print(f"missing:    {reply.missing}")
     print(f"fired:      {', '.join(reply.guardrails) or '(nothing)'}")
     print(f"\n{reply.answer}\n")
     observability = get_observability()
