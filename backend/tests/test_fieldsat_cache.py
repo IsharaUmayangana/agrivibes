@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from langchain_core.messages import ToolMessage
 
 from agrivibe.agents.fieldsat import FieldContext, FieldSatReport
-from agrivibe.core.tool_cache import ToolResultCache
 from agrivibe.core.guardrails import (
     REMOVED,
     ToolOutputFence,
     start_recording,
 )
+from agrivibe.core.tool_cache import ToolResultCache
 
 
 class FakeToolRequest:

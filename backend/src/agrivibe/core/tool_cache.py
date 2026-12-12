@@ -3,8 +3,9 @@
 
 import json
 import time
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from langchain_core.messages import ToolMessage
 
