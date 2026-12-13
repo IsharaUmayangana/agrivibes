@@ -316,3 +316,29 @@ def test_search_rejects_date_without_historical_mode(client):
     )
 
     assert response.status_code == 422
+
+
+def test_upload_persists_effective_end_date(client, vector_store):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    with open(SAMPLES / filename, "rb") as file:
+        response = client.post(
+            "/documents",
+            files={"file": (filename, file, "application/pdf")},
+            data={
+                "category": "policy",
+                "status": "old",
+                "effective_from": "2024-01-01",
+                "effective_until": "2026-01-01",
+            },
+        )
+
+    assert response.status_code == 201
+
+    records = list(vector_store.store.values())
+    assert records
+
+    for record in records:
+        metadata = record["metadata"]
+        assert metadata["effective_until"] == "2026-01-01"
+        assert metadata["effective_until_date"] == 20260101

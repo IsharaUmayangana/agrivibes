@@ -19,7 +19,8 @@ def index_document(
     category: Annotated[Category, Form()],
     service: Service,
     status: Annotated[str | None, Form()] = None,
-    effective_from: Annotated[str | None, Form()] = None
+    effective_from: Annotated[str | None, Form()] = None,
+    effective_until: Annotated[str | None, Form()] = None,
 ) -> IndexResponse:
     """Upload a PDF. It is split into chunks, embedded, and stored in Pinecone."""
 
@@ -39,6 +40,12 @@ def index_document(
             detail="status and effective_from must be supplied together."
         )
 
+    if effective_until is not None and status is None:
+        raise HTTPException(
+            status_code=422,
+            detail="effective_until requires document version metadata.",
+        )
+
     version = None
 
     if status is not None:
@@ -46,6 +53,7 @@ def index_document(
             version = DocumentVersion(
                 status=status,
                 effective_from=effective_from,
+                effective_until=effective_until,
             )
         except ValidationError as error:
             raise HTTPException(

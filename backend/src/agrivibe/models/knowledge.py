@@ -81,3 +81,16 @@ class DocumentVersion(BaseModel):
 
     status: DocumentStatus
     effective_from: date
+    effective_until: date | None = None
+
+    @model_validator(mode="after")
+    def validate_validity_period(self):
+        """Require the end of a validity period to follow its start."""
+        if (
+            self.effective_until is not None
+            and self.effective_until <= self.effective_from
+        ):
+            raise ValueError(
+                "effective_until must be later than effective_from."
+            )
+        return self

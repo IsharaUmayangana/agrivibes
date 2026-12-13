@@ -102,6 +102,11 @@ class KnowledgeService:
                     version.effective_from.strftime("%Y%m%d")
                 ),
             })
+        if version.effective_until is not None:
+            metadata["effective_until"] = version.effective_until.isoformat()
+            metadata["effective_until_date"] = int(
+                version.effective_until.strftime("%Y%m%d")
+            )
         pages = read_pdf(data, metadata)
         if not pages:
             raise ValueError("No text could be extracted. Is this a scanned PDF?")
