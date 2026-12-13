@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from langchain_core.documents import Document
@@ -50,6 +51,7 @@ def search_chunks(
     category: Category | None = None,
     reranker: Reranker | None = None,
     include_old: bool = False,
+    as_of: date | None = None,
 ) -> list[tuple[Document, float]]:
     """Retrieve and optionally rerank knowledge chunks with version filtering.
 
@@ -64,24 +66,43 @@ def search_chunks(
         category: If set, only chunks tagged with this category are searched.
         reranker: If set, re-scores the shortlist. Each returned chunk then
             carries a `rerank_score` in its metadata.
-        include_old: Whether to include historical documents. Defaults
-            to False, restricting retrieval to current documents.
+        include_old: Whether to include historical documents alongside
+            current ones. Defaults to False. Only explicitly versioned
+            documents are eligible for retrieval.
+        as_of: Optional historical cutoff. Only documents effective on
+            or before this date are eligible; requires include_old=True.
 
     Returns:
         Up to k (document, similarity score) pairs, best match first.
 
     Notes:
-        Documents without version metadata are excluded from default
-        current-only searches. When include_old=True, unversioned
-        documents may also be retrieved until the corpus is migrated.
+        Documents without version metadata are excluded from both
+        current and historical searches. The as_of filter checks when
+        a document became effective, but does not establish when it
+        was superseded or ceased to apply.
     """
+
+    if as_of is not None and not include_old:
+        raise ValueError(
+            "as_of requires include_old=True for historical retrieval."
+        )
+
     search_filter = {}
 
     if category:
         search_filter["category"] = category
 
-    if not include_old:
+    if include_old:
+        search_filter["status"] = {
+            "$in": ["current", "old"]
+        }
+    else:
         search_filter["status"] = "current"
+
+    if as_of is not None:
+        search_filter["effective_from_date"] = {
+            "$lte": int(as_of.strftime("%Y%m%d"))
+        }
 
     fetch_k = max(reranker.candidates, k) if reranker else k
 

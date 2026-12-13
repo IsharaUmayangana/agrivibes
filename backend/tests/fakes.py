@@ -25,7 +25,30 @@ class FakeVectorStore(InMemoryVectorStore):
             wanted = filter
 
             def matches(doc):
-                return all(doc.metadata.get(key) == value for key, value in wanted.items())
+                for key, expected in wanted.items():
+                    actual = doc.metadata.get(key)
+
+                    if isinstance(expected, dict):
+                        if "$in" in expected:
+                            if actual not in expected["$in"]:
+                                return False
+
+                        elif "$lte" in expected:
+                            if (
+                                not isinstance(actual, (int, float))
+                                or actual > expected["$lte"]
+                            ):
+                                return False
+
+                        else:
+                            raise ValueError(
+                                f"Unsupported fake filter operator: {expected}"
+                            )
+
+                    elif actual != expected:
+                        return False
+
+                return True
 
             filter = matches
 

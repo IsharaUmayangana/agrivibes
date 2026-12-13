@@ -72,6 +72,7 @@ def test_version_metadata_is_stored_on_every_chunk(client, vector_store):
         assert metadata["status"] == "current"
         assert metadata["effective_from"] == "2026-01-01"
         assert metadata["doc_id"] == response.json()["doc_id"]
+        assert metadata["effective_from_date"] == 20260101
 
 
 def test_upload_rejects_incomplete_version_metadata(client):

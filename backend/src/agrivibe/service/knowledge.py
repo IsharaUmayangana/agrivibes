@@ -97,6 +97,9 @@ class KnowledgeService:
             metadata.update({
                 "status": version.status,
                 "effective_from": version.effective_from.isoformat(),
+                "effective_from_date": int(
+                    version.effective_from.strftime("%Y%m%d")
+                ),
             })
         pages = read_pdf(data, metadata)
         if not pages:
