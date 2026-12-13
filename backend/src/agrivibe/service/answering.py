@@ -4,7 +4,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from agrivibe.agents.fieldoracle import CitedAnswer
+from agrivibe.agents.fieldoracle import CitedAnswer, CitedSentence
 from agrivibe.core.tracing import run_config
 from agrivibe.models.ask import AnswerSentence, AskResponse
 from agrivibe.models.knowledge import Source
@@ -41,6 +41,45 @@ def retrieved_chunks(messages: list[BaseMessage]) -> dict[str, Document]:
             for doc in message.artifact or []:
                 chunks[doc.id] = doc
     return chunks
+
+
+def validate_citations(
+    sentences: list[CitedSentence],
+    chunks: dict[str, Document],
+) -> list[CitedSentence] | None:
+    """Normalize citation brackets and reject unsupported references."""
+    validated = []
+
+    for item in sentences:
+        if not item.sentence.strip() or not item.citations:
+            return None
+
+        citations = []
+
+        for citation in item.citations:
+            # Exact IDs take priority.
+            if citation in chunks:
+                canonical = citation
+
+            # Accept the bracket format observed in live evaluation.
+            elif (
+                citation.startswith("[")
+                and citation.endswith("]")
+                and citation[1:-1] in chunks
+            ):
+                canonical = citation[1:-1]
+
+            else:
+                return None
+
+            if canonical not in citations:
+                citations.append(canonical)
+
+        validated.append(
+            item.model_copy(update={"citations": citations})
+        )
+
+    return validated
 
 
 def search_queries(messages: list[BaseMessage]) -> list[str]:
@@ -110,9 +149,20 @@ class AnswerService:
         # The checkpointer returns the whole thread. Sources and searches come from this turn only.
         messages = current_turn(result["messages"])
 
+        chunks = retrieved_chunks(messages)
+
         found = answer.found and bool(answer.sentences)
-        sentences = answer.sentences if found else []
-        cited = {chunk_id for s in sentences for chunk_id in s.citations}
+        sentences = []
+
+        if found:
+            validated = validate_citations(answer.sentences, chunks)
+
+            if validated is None:
+                found = False
+            else:
+                sentences = validated
+
+        cited = {chunk_id for sentence in sentences for chunk_id in sentence.citations}
 
         return AskResponse(
             question=question,
@@ -120,6 +170,6 @@ class AnswerService:
             found=found,
             answer=" ".join(f"{s.sentence} [{', '.join(s.citations)}]" for s in sentences) if found else NOT_FOUND,
             sentences=[AnswerSentence(sentence=s.sentence, citations=s.citations) for s in sentences],
-            sources=[to_source(doc) for chunk_id, doc in retrieved_chunks(messages).items() if chunk_id in cited],
+            sources=[to_source(doc) for chunk_id, doc in chunks.items() if chunk_id in cited],
             searches=search_queries(messages),
         )
