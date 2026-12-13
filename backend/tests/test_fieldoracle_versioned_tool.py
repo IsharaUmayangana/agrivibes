@@ -66,3 +66,52 @@ def test_fieldoracle_search_tool_respects_version_filter(vector_store):
         "current-policy",
         "old-policy",
     }
+
+
+def test_fieldoracle_tool_applies_historical_cutoff(vector_store):
+    vector_store.add_documents([
+        Document(
+            id="policy-2024",
+            page_content="Fictional historical fertilizer guidance.",
+            metadata={
+                "doc_id": "policy-2024",
+                "source": "policy_2024.pdf",
+                "page": 1,
+                "category": "policy",
+                "status": "old",
+                "effective_from": "2024-01-01",
+                "effective_from_date": 20240101,
+            },
+        ),
+        Document(
+            id="policy-2026",
+            page_content="Fictional newer fertilizer guidance.",
+            metadata={
+                "doc_id": "policy-2026",
+                "source": "policy_2026.pdf",
+                "page": 1,
+                "category": "policy",
+                "status": "current",
+                "effective_from": "2026-01-01",
+                "effective_from_date": 20260101,
+            },
+        ),
+    ])
+
+    search_tool = make_search_tool(vector_store, k=10)
+
+    result = search_tool.invoke({
+        "type": "tool_call",
+        "name": "search_knowledge",
+        "args": {
+            "query": "fertilizer guidance",
+            "category": "policy",
+            "include_old": True,
+            "as_of": "2025-07-01",
+        },
+        "id": "historical-tool-test",
+    })
+
+    assert {doc.id for doc in result.artifact} == {
+        "policy-2024"
+    }

@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from agrivibe.db.vectorstore import Category
 
@@ -33,6 +33,19 @@ class SearchRequest(BaseModel):
         default=False,
         description="Include old documents in addition to current ones.",
     )
+    as_of: date | None = Field(
+        default=None,
+        description="Historical cutoff date in YYYY-MM-DD format.",
+    )
+
+    @model_validator(mode="after")
+    def validate_historical_search(self):
+        """Require historical mode when a cutoff date is supplied."""
+        if self.as_of is not None and not self.include_old:
+            raise ValueError(
+                "as_of requires include_old=True for historical retrieval."
+            )
+        return self
 
 
 class Source(BaseModel):

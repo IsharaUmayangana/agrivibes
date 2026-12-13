@@ -264,3 +264,55 @@ def test_search_can_include_historical_documents(client):
         record_id.startswith(old.json()["doc_id"] + "-")
         for record_id in ids
     )
+
+
+def test_search_applies_historical_effective_date(client):
+    old = upload(
+        client,
+        "paddy_cultivation_guide.pdf",
+        "cultivation_guide",
+        status="old",
+        effective_from="2024-01-01",
+    )
+    current = upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+        status="current",
+        effective_from="2026-01-01",
+    )
+
+    assert old.status_code == 201
+    assert current.status_code == 201
+
+    response = client.post(
+        "/search",
+        json={
+            "query": "agricultural guidance",
+            "k": 20,
+            "include_old": True,
+            "as_of": "2025-07-01",
+        },
+    )
+
+    assert response.status_code == 200
+
+    hits = response.json()["hits"]
+    assert hits
+
+    assert all(
+        hit["doc_id"] == old.json()["doc_id"]
+        for hit in hits
+    )
+
+
+def test_search_rejects_date_without_historical_mode(client):
+    response = client.post(
+        "/search",
+        json={
+            "query": "fertilizer policy",
+            "as_of": "2025-07-01",
+        },
+    )
+
+    assert response.status_code == 422

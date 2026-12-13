@@ -1,5 +1,6 @@
 import hashlib
 import re
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 
@@ -120,6 +121,7 @@ class KnowledgeService:
             category: Category | None = None,
             rerank: bool = True,
             include_old: bool = False,
+            as_of: date | None = None,
     ) -> SearchResponse:
         """Runs a vector search, then reranks the hits with the cross-encoder. No chat model is involved.
 
@@ -129,6 +131,7 @@ class KnowledgeService:
             category: If set, only chunks tagged with this category are searched.
             rerank: If False, skips the cross-encoder and keeps the vector order.
             include_old: Include old documents alongside current documents.
+            as_of: Optional historical effective-date cutoff.
 
         Returns:
             The hits with their metadata, similarity scores and rerank scores, best match first.
@@ -154,6 +157,7 @@ class KnowledgeService:
                 category,
                 reranker,
                 include_old=include_old,
+                as_of=as_of,
             )
         ]
         return SearchResponse(hits=hits)

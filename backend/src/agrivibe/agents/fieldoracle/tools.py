@@ -1,3 +1,5 @@
+from datetime import date
+
 from langchain.tools import BaseTool, tool
 from langchain_core.documents import Document
 from langchain_core.vectorstores import VectorStore
@@ -60,7 +62,12 @@ def make_search_tool(vector_store: VectorStore, k: int, reranker: Reranker | Non
         The `search_knowledge` tool.
     """
     @tool(response_format="content_and_artifact", parse_docstring=True)
-    def search_knowledge(query: str, category: Category | None = None, include_old: bool = False,) -> tuple[str, list[Document]]:
+    def search_knowledge(
+        query: str,
+        category: Category | None = None,
+        include_old: bool = False,
+        as_of: date | None = None,
+    ) -> tuple[str, list[Document]]:
         """Search the FieldOracle knowledge base for passages about a question.
 
         Args:
@@ -70,11 +77,25 @@ def make_search_tool(vector_store: VectorStore, k: int, reranker: Reranker | Non
                 what happened on a specific registered field. Leave empty to search everything.
             include_old: Set True for historical questions to search both old
                 and current documents. Defaults to False for current-only search.
+            as_of: Historical cutoff date. Requires include_old=True.
+                Use YYYY-MM-DD; only documents effective by that date qualify.
 
         Returns:
             The passages as text for the model, and the documents themselves as the artifact.
         """
-        docs = [doc for doc, _score in search_chunks(vector_store, query, k, category, reranker, include_old=include_old,)]
+        docs = [
+            doc
+            for doc, _score in search_chunks(
+                vector_store,
+                query,
+                k,
+                category,
+                reranker,
+                include_old=include_old,
+                as_of=as_of,
+            )
+        ]
+
         # The model reads the text. The documents ride along as the artifact, in reranked
         # order, so the service can return the cited passages without searching again.
         return format_passages(docs), docs
