@@ -110,7 +110,14 @@ class KnowledgeService:
         self.vector_store.add_documents(chunks)
         return IndexResponse(doc_id=doc_id, filename=filename, category=category, pages=len(pages), chunks=len(chunks))
 
-    def search(self, query: str, k: int, category: Category | None = None, rerank: bool = True) -> SearchResponse:
+    def search(
+            self,
+            query: str,
+            k: int,
+            category: Category | None = None,
+            rerank: bool = True,
+            include_old: bool = False,
+    ) -> SearchResponse:
         """Runs a vector search, then reranks the hits with the cross-encoder. No chat model is involved.
 
         Args:
@@ -118,6 +125,7 @@ class KnowledgeService:
             k: The number of hits to return.
             category: If set, only chunks tagged with this category are searched.
             rerank: If False, skips the cross-encoder and keeps the vector order.
+            include_old: Include old documents alongside current documents.
 
         Returns:
             The hits with their metadata, similarity scores and rerank scores, best match first.
@@ -133,6 +141,13 @@ class KnowledgeService:
                 score=score,
                 rerank_score=doc.metadata.get("rerank_score"),
             )
-            for doc, score in search_chunks(self.vector_store, query, k, category, reranker)
+            for doc, score in search_chunks(
+                self.vector_store,
+                query,
+                k,
+                category,
+                reranker,
+                include_old=include_old,
+            )
         ]
         return SearchResponse(hits=hits)

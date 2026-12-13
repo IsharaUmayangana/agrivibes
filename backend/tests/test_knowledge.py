@@ -186,3 +186,80 @@ def test_reupload_updates_document_version_without_duplicates(
         assert metadata["doc_id"] == original_doc_id
         assert metadata["status"] == "old"
         assert metadata["effective_from"] == "2026-01-01"
+
+
+def test_search_defaults_to_current_documents(client):
+    current = upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+        status="current",
+        effective_from="2026-01-01",
+    )
+    old = upload(
+        client,
+        "paddy_cultivation_guide.pdf",
+        "cultivation_guide",
+        status="old",
+        effective_from="2024-01-01",
+    )
+
+    assert current.status_code == 201
+    assert old.status_code == 201
+
+    response = client.post(
+        "/search",
+        json={"query": "agriculture", "k": 20},
+    )
+
+    assert response.status_code == 200
+
+    hits = response.json()["hits"]
+
+    assert hits
+    assert all(
+        hit["id"].startswith(current.json()["doc_id"] + "-")
+        for hit in hits
+    )
+
+
+def test_search_can_include_historical_documents(client):
+    current = upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+        status="current",
+        effective_from="2026-01-01",
+    )
+    old = upload(
+        client,
+        "paddy_cultivation_guide.pdf",
+        "cultivation_guide",
+        status="old",
+        effective_from="2024-01-01",
+    )
+
+    assert current.status_code == 201
+    assert old.status_code == 201
+
+    response = client.post(
+        "/search",
+        json={
+            "query": "agriculture",
+            "k": 20,
+            "include_old": True,
+        },
+    )
+
+    assert response.status_code == 200
+
+    ids = {hit["id"] for hit in response.json()["hits"]}
+
+    assert any(
+        record_id.startswith(current.json()["doc_id"] + "-")
+        for record_id in ids
+    )
+    assert any(
+        record_id.startswith(old.json()["doc_id"] + "-")
+        for record_id in ids
+    )

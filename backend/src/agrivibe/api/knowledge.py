@@ -70,4 +70,4 @@ def index_document(
 @router.post("/search")
 def search(request: SearchRequest, service: Service) -> SearchResponse:
     """Vector search, then rerank. No chat model involved. Useful for checking what retrieval returns."""
-    return service.search(request.query, request.k, request.category, request.rerank)
+    return service.search(request.query, request.k, request.category, request.rerank, include_old=request.include_old,)

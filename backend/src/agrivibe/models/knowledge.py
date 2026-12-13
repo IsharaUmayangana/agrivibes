@@ -21,13 +21,17 @@ class IndexResponse(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    """A search, optionally limited to one category and optionally reranked."""
+    """A search with optional category, reranking, and historical inclusion."""
 
     query: str = Field(min_length=1)
     category: Category | None = None
     k: int = Field(default=4, ge=1, le=20)
     rerank: bool = Field(
         default=True, description="Re-score the vector hits with the cross-encoder. False keeps vector order."
+    )
+    include_old: bool = Field(
+        default=False,
+        description="Include old documents in addition to current ones.",
     )
 
 
