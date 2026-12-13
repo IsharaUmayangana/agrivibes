@@ -58,7 +58,11 @@ def index_document(
         except ValidationError as error:
             raise HTTPException(
                 status_code=422,
-                detail=error.errors(),
+                detail=error.errors(
+                    include_context=False,
+                    include_input=False,
+                    include_url=False,
+                ),
             ) from error
 
     try:

@@ -342,3 +342,21 @@ def test_upload_persists_effective_end_date(client, vector_store):
         metadata = record["metadata"]
         assert metadata["effective_until"] == "2026-01-01"
         assert metadata["effective_until_date"] == 20260101
+
+
+def test_upload_rejects_invalid_effective_period(client):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    with open(SAMPLES / filename, "rb") as file:
+        response = client.post(
+            "/documents",
+            files={"file": (filename, file, "application/pdf")},
+            data={
+                "category": "policy",
+                "status": "old",
+                "effective_from": "2026-01-01",
+                "effective_until": "2024-01-01",
+            },
+        )
+
+    assert response.status_code == 422
