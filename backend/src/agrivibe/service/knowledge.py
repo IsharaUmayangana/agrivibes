@@ -10,7 +10,7 @@ from pypdf import PdfReader
 
 from agrivibe.core.reranker import Reranker
 from agrivibe.db.vectorstore import Category, search_chunks
-from agrivibe.models.knowledge import IndexResponse, SearchHit, SearchResponse
+from agrivibe.models.knowledge import DocumentVersion, IndexResponse, SearchHit, SearchResponse
 
 
 def make_doc_id(filename: str, data: bytes) -> str:
@@ -71,7 +71,7 @@ class KnowledgeService:
             chunk_size=chunk_size, chunk_overlap=chunk_overlap, add_start_index=True
         )
 
-    def index_pdf(self, filename: str, data: bytes, category: Category) -> IndexResponse:
+    def index_pdf(self, filename: str, data: bytes, category: Category, version: DocumentVersion | None = None,) -> IndexResponse:
         """Splits a PDF into chunks, tags each one and upserts them.
 
         Args:
@@ -86,7 +86,19 @@ class KnowledgeService:
             ValueError: If no page of the PDF has extractable text.
         """
         doc_id = make_doc_id(filename, data)
-        pages = read_pdf(data, {"doc_id": doc_id, "source": filename, "category": category})
+
+        metadata = {
+            "doc_id": doc_id,
+            "source": filename,
+            "category": category
+        }
+
+        if version is not None:
+            metadata.update({
+                "status": version.status,
+                "effective_from": version.effective_from.isoformat(),
+            })
+        pages = read_pdf(data, metadata)
         if not pages:
             raise ValueError("No text could be extracted. Is this a scanned PDF?")
 

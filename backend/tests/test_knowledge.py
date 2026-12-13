@@ -1,4 +1,5 @@
-from tests.conftest import upload
+
+from tests.conftest import SAMPLES, upload
 
 
 def test_health(client):
@@ -38,3 +39,96 @@ def test_search_filters_by_category(client):
     hits = response.json()["hits"]
     assert hits
     assert {hit["category"] for hit in hits} == {"policy"}
+
+
+def test_version_metadata_is_stored_on_every_chunk(client, vector_store):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    with open(SAMPLES / filename, "rb") as file:
+        response = client.post(
+            "/documents",
+            files={"file": (filename, file, "application/pdf")},
+            data={
+                "category": "policy",
+                "status": "current",
+                "effective_from": "2026-01-01",
+            },
+        )
+
+    assert response.status_code == 201
+
+    record = next(iter(vector_store.store.values()))
+
+    print("\nStored record type:", type(record))
+    print("Stored record keys:", list(record.keys()))
+    print("Metadata:", record.get("metadata"))
+
+    records = list(vector_store.store.values())
+
+    assert records
+
+    for record in records:
+        metadata = record["metadata"]
+        assert metadata["status"] == "current"
+        assert metadata["effective_from"] == "2026-01-01"
+        assert metadata["doc_id"] == response.json()["doc_id"]
+
+
+def test_upload_rejects_incomplete_version_metadata(client):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    with open(SAMPLES / filename, "rb") as file:
+        response = client.post(
+            "/documents",
+            files={"file": (filename, file, "application/pdf")},
+            data={
+                "category": "policy",
+                "status": "current",
+            },
+        )
+
+    assert response.status_code == 422
+
+
+def test_upload_rejects_invalid_document_status(client):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    with open(SAMPLES / filename, "rb") as file:
+        response = client.post(
+            "/documents",
+            files={"file": (filename, file, "application/pdf")},
+            data={
+                "category": "policy",
+                "status": "expired",
+                "effective_from": "2026-01-01",
+            },
+        )
+
+    assert response.status_code == 422
+
+
+def test_reindexing_versioned_pdf_does_not_duplicate(client, vector_store):
+    filename = "fertiliser_subsidy_circular_2026.pdf"
+
+    def upload_versioned():
+        with open(SAMPLES / filename, "rb") as file:
+            return client.post(
+                "/documents",
+                files={"file": (filename, file, "application/pdf")},
+                data={
+                    "category": "policy",
+                    "status": "current",
+                    "effective_from": "2026-01-01",
+                },
+            )
+
+    first_response = upload_versioned()
+    assert first_response.status_code == 201
+
+    first_count = len(vector_store.store)
+
+    second_response = upload_versioned()
+    assert second_response.status_code == 201
+
+    assert len(vector_store.store) == first_count
+    assert first_response.json()["doc_id"] == second_response.json()["doc_id"]

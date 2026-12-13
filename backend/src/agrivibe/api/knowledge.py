@@ -1,10 +1,11 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from pydantic import ValidationError
 
 from agrivibe.db.vectorstore import Category
 from agrivibe.dependencies import get_knowledge_service
-from agrivibe.models.knowledge import IndexResponse, SearchRequest, SearchResponse
+from agrivibe.models.knowledge import DocumentVersion, IndexResponse, SearchRequest, SearchResponse
 from agrivibe.service.knowledge import KnowledgeService
 
 router = APIRouter(tags=["knowledge"])
@@ -13,15 +14,57 @@ Service = Annotated[KnowledgeService, Depends(get_knowledge_service)]
 
 
 @router.post("/documents", status_code=201)
-def index_document(file: UploadFile, category: Annotated[Category, Form()], service: Service) -> IndexResponse:
+def index_document(
+    file: UploadFile,
+    category: Annotated[Category, Form()],
+    service: Service,
+    status: Annotated[str | None, Form()] = None,
+    effective_from: Annotated[str | None, Form()] = None
+) -> IndexResponse:
     """Upload a PDF. It is split into chunks, embedded, and stored in Pinecone."""
+
     filename = file.filename or ""
+
     if not filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=415, detail="Only PDF files can be indexed.")
+        raise HTTPException(
+            status_code=415,
+            detail="Only PDF files can be indexed."
+        )
+
+    # During migration, legacy uploads remain supported.
+    # New version-aware uploads must provide both fields.
+    if (status is None) != (effective_from is None):
+        raise HTTPException(
+            status_code=422,
+            detail="status and effective_from must be supplied together."
+        )
+
+    version = None
+
+    if status is not None:
+        try:
+            version = DocumentVersion(
+                status=status,
+                effective_from=effective_from,
+            )
+        except ValidationError as error:
+            raise HTTPException(
+                status_code=422,
+                detail=error.errors(),
+            ) from error
+
     try:
-        return service.index_pdf(filename, file.file.read(), category)
+        return service.index_pdf(
+            filename,
+            file.file.read(),
+            category,
+            version=version,
+        )
     except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+        raise HTTPException(
+            status_code=422,
+            detail=str(error)
+        ) from error
 
 
 @router.post("/search")
