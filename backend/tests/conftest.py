@@ -28,6 +28,28 @@ def client(vector_store):
     app.dependency_overrides.clear()
 
 
-def upload(client, filename, category):
-    with open(SAMPLES / filename, "rb") as f:
-        return client.post("/documents", files={"file": (filename, f, "application/pdf")}, data={"category": category})
+def upload(
+    client,
+    filename: str,
+    category: str,
+    status: str = "current",
+    effective_from: str = "2026-01-01",
+):
+    """Upload a test PDF with explicit document version metadata."""
+
+    with open(SAMPLES / filename, "rb") as file:
+        return client.post(
+            "/documents",
+            files={
+                "file": (
+                    filename,
+                    file,
+                    "application/pdf",
+                )
+            },
+            data={
+                "category": category,
+                "status": status,
+                "effective_from": effective_from,
+            },
+        )

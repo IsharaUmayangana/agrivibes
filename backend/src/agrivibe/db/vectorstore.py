@@ -49,12 +49,13 @@ def search_chunks(
     k: int,
     category: Category | None = None,
     reranker: Reranker | None = None,
+    include_old: bool = False,
 ) -> list[tuple[Document, float]]:
-    """Returns the chunks closest to a query.
+    """Retrieve and optionally rerank knowledge chunks with version filtering.
 
-    Without a reranker this is one vector search for k chunks. With one, it is
-    two stages: the vector search fetches a longer shortlist, then the
-    cross-encoder re-scores it and the best k are kept.
+    By default, only documents marked as current are eligible for
+    retrieval. Historical searches can include both current and old
+    documents. Metadata filtering is applied before reranking.
 
     Args:
         vector_store: The store to search.
@@ -63,11 +64,31 @@ def search_chunks(
         category: If set, only chunks tagged with this category are searched.
         reranker: If set, re-scores the shortlist. Each returned chunk then
             carries a `rerank_score` in its metadata.
+        include_old: Whether to include historical documents. Defaults
+            to False, restricting retrieval to current documents.
 
     Returns:
         Up to k (document, similarity score) pairs, best match first.
+
+    Notes:
+        Documents without version metadata are excluded from default
+        current-only searches. When include_old=True, unversioned
+        documents may also be retrieved until the corpus is migrated.
     """
-    search_filter = {"category": category} if category else None
+    search_filter = {}
+
+    if category:
+        search_filter["category"] = category
+
+    if not include_old:
+        search_filter["status"] = "current"
+
     fetch_k = max(reranker.candidates, k) if reranker else k
-    hits = vector_store.similarity_search_with_score(query, k=fetch_k, filter=search_filter)
+
+    hits = vector_store.similarity_search_with_score(
+        query,
+        k=fetch_k,
+        filter=search_filter or None,
+    )
+
     return rerank(reranker, query, hits, k)
