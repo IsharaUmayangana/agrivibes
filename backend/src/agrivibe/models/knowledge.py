@@ -1,8 +1,13 @@
 """Bodies for POST /documents and POST /search."""
 
+from datetime import date
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from agrivibe.db.vectorstore import Category
+
+DocumentStatus = Literal["current", "old"]
 
 
 class IndexResponse(BaseModel):
@@ -49,3 +54,10 @@ class SearchResponse(BaseModel):
     """The hits of a search, best match first."""
 
     hits: list[SearchHit]
+
+
+class DocumentVersion(BaseModel):
+    """Version metadata supplied when indexing a PDF."""
+
+    status: DocumentStatus
+    effective_from: date
