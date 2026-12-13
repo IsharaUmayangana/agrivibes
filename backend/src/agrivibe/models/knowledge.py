@@ -46,6 +46,9 @@ class Source(BaseModel):
     rerank_score: float | None = Field(
         default=None, description="The cross-encoder's score for this chunk. None when reranking is off."
     )
+    doc_id: str | None = None
+    status: DocumentStatus | None = None
+    effective_from: date | None = None
 
 
 class SearchHit(Source):

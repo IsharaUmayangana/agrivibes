@@ -13,16 +13,38 @@ def format_passages(docs: list[Document]) -> str:
         docs: The retrieved chunks.
 
     Returns:
-        One block per chunk, headed by `[id] source, page N` so the model
-        has an exact id to cite.
+        One block per chunk, headed by `[id] source, page N`, followed
+        by available document ID, status, effective date, and passage
+        text. The record ID remains available for exact citations.
     """
     if not docs:
         return "No passages found."
     blocks = []
     for doc in docs:
+
         meta = doc.metadata
+
         header = f"[{doc.id}] {meta['source']}, page {meta['page']}"
-        blocks.append(header + "\n" + doc.page_content)
+
+        version_details = []
+
+        if doc_id := meta.get("doc_id"):
+            version_details.append(f"Document ID: {doc_id}")
+
+        if status := meta.get("status"):
+            version_details.append(f"Status: {status}")
+
+        if effective_from := meta.get("effective_from"):
+            version_details.append(f"Effective from: {effective_from}")
+
+        blocks.append(
+            "\n".join([
+                header,
+                *version_details,
+                doc.page_content,
+            ])
+        )
+
     return "\n\n".join(blocks)
 
 

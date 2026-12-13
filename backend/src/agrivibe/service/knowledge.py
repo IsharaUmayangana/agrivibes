@@ -140,6 +140,9 @@ class KnowledgeService:
                 text=doc.page_content,
                 score=score,
                 rerank_score=doc.metadata.get("rerank_score"),
+                doc_id=doc.metadata.get("doc_id"),
+                status=doc.metadata.get("status"),
+                effective_from=doc.metadata.get("effective_from"),
             )
             for doc, score in search_chunks(
                 self.vector_store,
