@@ -206,6 +206,12 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 answer = result["structured_response"]
                 messages = current_turn(result["messages"])
                 chunks = retrieved_chunks(messages)
+                print(
+                    "DEBUG INITIAL:",
+                    "found=", answer.found,
+                    "chunks=", list(chunks),
+                )
+
 
                 validated = (
                     validate_citations(answer.sentences, chunks)
@@ -213,19 +219,31 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                     else []
                 )
 
-                if answer.found and validated is None:
-                    logger.warning(
-                        "Knowledge specialist returned unsupported citations; "
-                        "attempting one recovery within the timeout budget."
-                    )
+                invalid_first = answer.found and validated is None
+                unverified_first = not answer.found and bool(chunks)
+
+                if invalid_first or unverified_first:
+                    if invalid_first:
+                        reason = (
+                            "Your previous answer contained unsupported citation IDs. "
+                            "Search again and cite only exact passage IDs returned "
+                            "by search_knowledge."
+                        )
+                    else:
+                        reason = (
+                            "Your previous answer said no evidence was available, "
+                            "but the search returned passages. Review whether those "
+                            "passages actually answer the question. Search again "
+                            "with a more specific query if necessary."
+                        )
 
                     recovery_task = (
                         f"{task}\n\n"
-                        "Your previous answer contained unsupported citation IDs. "
-                        "Search the knowledge base again. Cite only exact passage "
-                        "IDs returned by the new search. Do not invent, approximate, "
-                        "or reuse unsupported citation IDs. If the evidence is "
-                        "insufficient, report that the answer was not verified."
+                        f"{reason}\n"
+                        "Answer only when retrieved evidence supports the answer. "
+                        "Keep historical, fictional and expiry qualifications. "
+                        "If the evidence is insufficient, return found=false "
+                        "with no sentences. Never invent citations."
                     )
 
                     result = await knowledge_agent.ainvoke(
@@ -249,10 +267,9 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                         else []
                     )
 
-                    if not answer.found:
-                        # Recovery did not produce a supported answer.
-                        # Preserve the original citation-failure status.
+                    if invalid_first and not answer.found:
                         validated = None
+
 
             if answer.found and validated is None:
                 finding = Finding(

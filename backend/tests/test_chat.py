@@ -902,3 +902,123 @@ def test_knowledge_recovers_from_unsupported_citation(
     assert body["missing"] == []
     assert body["answer"] == finding["summary"]
     assert body["tools_called"] == ["ask_knowledge_agent"]
+
+
+
+def test_knowledge_reviews_evidence_after_found_false(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(content="The claim deadline is available."),
+        ],
+        knowledge=[
+            # Initial search retrieves evidence.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # FieldOracle initially overlooks it.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": False,
+                    "sentences": [],
+                },
+            )),
+            # One review attempt searches again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+    finding = body["findings"]["knowledge"]
+
+    assert finding.get("status") is None
+    assert finding["data"]["found"] is True
+    assert finding["data"]["citations"] == [valid_id]
+    assert body["missing"] == []
+    assert body["answer"] == finding["summary"]
+
+
+
+def test_knowledge_does_not_retry_without_retrieved_evidence(
+    client,
+    vector_store,
+):
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "What does an unknown policy say?"},
+            )),
+            AIMessage(
+                content="The knowledge base does not cover this."
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "unknown policy",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": False,
+                    "sentences": [],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "What does an unknown policy say?")
+
+    finding = body["findings"]["knowledge"]
+
+    assert finding["data"]["found"] is False
+    assert finding["data"]["citations"] == []
+    assert finding.get("status") is None
+    assert body["missing"] == []
+
+    assert len(models["knowledge"].received) == 2
