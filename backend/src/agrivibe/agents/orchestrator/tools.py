@@ -196,25 +196,78 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 top dressing due for Bg 300 sown on 2 October 2026?"
         """
         task = brief(question, runtime.state.get("requirements"))
+
         try:
             async with asyncio.timeout(specialist_timeout_s):
-                result = await knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
-            answer = result["structured_response"]
+                result = await knowledge_agent.ainvoke(
+                    {"messages": [{"role": "user", "content": task}]}
+                )
 
-            messages = current_turn(result["messages"])
-            chunks = retrieved_chunks(messages)
+                answer = result["structured_response"]
+                messages = current_turn(result["messages"])
+                chunks = retrieved_chunks(messages)
 
-            validated = (
-                validate_citations(answer.sentences, chunks)
-                if answer.found
-                else []
-            )
+                validated = (
+                    validate_citations(answer.sentences, chunks)
+                    if answer.found
+                    else []
+                )
+
+                if answer.found and validated is None:
+                    logger.warning(
+                        "Knowledge specialist returned unsupported citations; "
+                        "attempting one recovery within the timeout budget."
+                    )
+
+                    recovery_task = (
+                        f"{task}\n\n"
+                        "Your previous answer contained unsupported citation IDs. "
+                        "Search the knowledge base again. Cite only exact passage "
+                        "IDs returned by the new search. Do not invent, approximate, "
+                        "or reuse unsupported citation IDs. If the evidence is "
+                        "insufficient, report that the answer was not verified."
+                    )
+
+                    result = await knowledge_agent.ainvoke(
+                        {
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": recovery_task,
+                                }
+                            ]
+                        }
+                    )
+
+                    answer = result["structured_response"]
+                    messages = current_turn(result["messages"])
+                    chunks = retrieved_chunks(messages)
+
+                    validated = (
+                        validate_citations(answer.sentences, chunks)
+                        if answer.found
+                        else []
+                    )
+
+                    if not answer.found:
+                        # Recovery did not produce a supported answer.
+                        # Preserve the original citation-failure status.
+                        validated = None
 
             if answer.found and validated is None:
                 finding = Finding(
                     summary=(
                         "The knowledge specialist returned unsupported citations. "
                         "Its answer cannot be verified."
+                    ),
+                    data={"found": False, "citations": []},
+                    status="failed",
+                )
+            elif validated is None:
+                finding = Finding(
+                    summary=(
+                        "The knowledge specialist could not recover a "
+                        "verified answer after invalid citations."
                     ),
                     data={"found": False, "citations": []},
                     status="failed",
@@ -246,6 +299,7 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                         "citations": citations,
                     },
                 )
+
 
         except TimeoutError:
             logger.warning(

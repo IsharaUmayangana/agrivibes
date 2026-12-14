@@ -640,6 +640,30 @@ def test_knowledge_rejects_unsupported_citation(
                     ],
                 },
             )),
+            # Recovery attempt searches again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # Recovery also produces an unsupported citation.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+
         ],
     )
 
@@ -787,4 +811,94 @@ def test_final_answer_preserves_historical_disclosure(
 
     assert "fictional historical" in body["answer"]
     assert body["missing"] == []
+    assert body["tools_called"] == ["ask_knowledge_agent"]
+
+
+
+def test_knowledge_recovers_from_unsupported_citation(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    invalid_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content="Claims close on 15 November 2026."
+            ),
+        ],
+        knowledge=[
+            # First attempt: retrieve a real passage.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # First attempt: use an invalid citation.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+            # Recovery attempt: search again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # Recovery attempt: cite the actual retrieved ID.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+    finding = body["findings"]["knowledge"]
+
+    assert finding.get("status") is None
+    assert finding["data"]["found"] is True
+    assert finding["data"]["citations"] == [valid_id]
+
+    assert valid_id in finding["summary"]
+    assert invalid_id not in finding["summary"]
+
+    assert body["missing"] == []
+    assert body["answer"] == finding["summary"]
     assert body["tools_called"] == ["ask_knowledge_agent"]
