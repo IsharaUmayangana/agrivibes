@@ -24,31 +24,55 @@ class FakeVectorStore(InMemoryVectorStore):
         if isinstance(filter, dict):
             wanted = filter
 
-            def matches(doc):
-                for key, expected in wanted.items():
-                    actual = doc.metadata.get(key)
+            def evaluate(metadata, expression):
+                """Evaluate the Pinecone operators used by our tests."""
+                for key, expected in expression.items():
+                    if key == "$and":
+                        if not all(evaluate(metadata, part) for part in expected):
+                            return False
+                        continue
+
+                    if key == "$or":
+                        if not any(evaluate(metadata, part) for part in expected):
+                            return False
+                        continue
+
+                    present = key in metadata
+                    actual = metadata.get(key)
 
                     if isinstance(expected, dict):
-                        if "$in" in expected:
-                            if actual not in expected["$in"]:
-                                return False
+                        for operator, operand in expected.items():
+                            if operator == "$exists":
+                                if present != operand:
+                                    return False
 
-                        elif "$lte" in expected:
-                            if (
-                                not isinstance(actual, (int, float))
-                                or actual > expected["$lte"]
-                            ):
-                                return False
+                            elif operator == "$in":
+                                if actual not in operand:
+                                    return False
 
-                        else:
-                            raise ValueError(
-                                f"Unsupported fake filter operator: {expected}"
-                            )
+                            elif operator in {"$lte", "$gt"}:
+                                if not isinstance(actual, (int, float)):
+                                    return False
+
+                                if operator == "$lte" and actual > operand:
+                                    return False
+
+                                if operator == "$gt" and actual <= operand:
+                                    return False
+
+                            else:
+                                raise ValueError(
+                                    f"Unsupported fake filter operator: {operator}"
+                                )
 
                     elif actual != expected:
                         return False
 
                 return True
+
+
+            def matches(doc):
+                return evaluate(doc.metadata, wanted)
 
             filter = matches
 
