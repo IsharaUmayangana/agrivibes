@@ -1,5 +1,6 @@
 import hashlib
 import re
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from pypdf import PdfReader
 
 from agrivibe.core.reranker import Reranker
 from agrivibe.db.vectorstore import Category, search_chunks
-from agrivibe.models.knowledge import IndexResponse, SearchHit, SearchResponse
+from agrivibe.models.knowledge import DocumentVersion, IndexResponse, SearchHit, SearchResponse
 
 
 def make_doc_id(filename: str, data: bytes) -> str:
@@ -71,7 +72,7 @@ class KnowledgeService:
             chunk_size=chunk_size, chunk_overlap=chunk_overlap, add_start_index=True
         )
 
-    def index_pdf(self, filename: str, data: bytes, category: Category) -> IndexResponse:
+    def index_pdf(self, filename: str, data: bytes, category: Category, version: DocumentVersion | None = None,) -> IndexResponse:
         """Splits a PDF into chunks, tags each one and upserts them.
 
         Args:
@@ -86,7 +87,27 @@ class KnowledgeService:
             ValueError: If no page of the PDF has extractable text.
         """
         doc_id = make_doc_id(filename, data)
-        pages = read_pdf(data, {"doc_id": doc_id, "source": filename, "category": category})
+
+        metadata = {
+            "doc_id": doc_id,
+            "source": filename,
+            "category": category
+        }
+
+        if version is not None:
+            metadata.update({
+                "status": version.status,
+                "effective_from": version.effective_from.isoformat(),
+                "effective_from_date": int(
+                    version.effective_from.strftime("%Y%m%d")
+                ),
+            })
+        if version.effective_until is not None:
+            metadata["effective_until"] = version.effective_until.isoformat()
+            metadata["effective_until_date"] = int(
+                version.effective_until.strftime("%Y%m%d")
+            )
+        pages = read_pdf(data, metadata)
         if not pages:
             raise ValueError("No text could be extracted. Is this a scanned PDF?")
 
@@ -98,7 +119,15 @@ class KnowledgeService:
         self.vector_store.add_documents(chunks)
         return IndexResponse(doc_id=doc_id, filename=filename, category=category, pages=len(pages), chunks=len(chunks))
 
-    def search(self, query: str, k: int, category: Category | None = None, rerank: bool = True) -> SearchResponse:
+    def search(
+            self,
+            query: str,
+            k: int,
+            category: Category | None = None,
+            rerank: bool = True,
+            include_old: bool = False,
+            as_of: date | None = None,
+    ) -> SearchResponse:
         """Runs a vector search, then reranks the hits with the cross-encoder. No chat model is involved.
 
         Args:
@@ -106,6 +135,8 @@ class KnowledgeService:
             k: The number of hits to return.
             category: If set, only chunks tagged with this category are searched.
             rerank: If False, skips the cross-encoder and keeps the vector order.
+            include_old: Include old documents alongside current documents.
+            as_of: Optional historical effective-date cutoff.
 
         Returns:
             The hits with their metadata, similarity scores and rerank scores, best match first.
@@ -120,7 +151,19 @@ class KnowledgeService:
                 text=doc.page_content,
                 score=score,
                 rerank_score=doc.metadata.get("rerank_score"),
+                doc_id=doc.metadata.get("doc_id"),
+                status=doc.metadata.get("status"),
+                effective_from=doc.metadata.get("effective_from"),
+                effective_until=doc.metadata.get("effective_until"),
             )
-            for doc, score in search_chunks(self.vector_store, query, k, category, reranker)
+            for doc, score in search_chunks(
+                self.vector_store,
+                query,
+                k,
+                category,
+                reranker,
+                include_old=include_old,
+                as_of=as_of,
+            )
         ]
         return SearchResponse(hits=hits)

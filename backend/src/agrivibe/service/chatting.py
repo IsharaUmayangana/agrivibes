@@ -23,6 +23,28 @@ def tools_called(messages: list[BaseMessage]) -> list[str]:
     return [call["name"] for message in messages if isinstance(message, AIMessage) for call in message.tool_calls]
 
 
+
+def preserve_knowledge_citations(
+    answer: str,
+    findings: dict,
+) -> str:
+    """Preserve verified specialist answers for knowledge-only requests."""
+    if set(findings) != {"knowledge"}:
+        return answer
+
+    finding = findings["knowledge"]
+    data = finding.get("data") or {}
+
+    if not data.get("found") or finding.get("status"):
+        return answer
+
+    if not data.get("citations"):
+        return answer
+
+    return finding["summary"]
+
+
+
 class ChatService:
     """Runs the farmer's messages through the orchestrator."""
 
@@ -80,7 +102,10 @@ class ChatService:
             if finding.get("status") in {"failed", "timeout"}
         ]
 
-        answer = result["messages"][-1].text
+        answer = preserve_knowledge_citations(
+            result["messages"][-1].text,
+            findings,
+        )
 
         if missing:
             unavailable = ", ".join(

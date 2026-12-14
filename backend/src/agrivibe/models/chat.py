@@ -1,6 +1,6 @@
 """Bodies for POST /chat."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,11 @@ class Finding(BaseModel):
             "weather and farm_context: FieldSat's reply as the server sent it, such as rainfall_last_7_days_mm "
             "or ndvi_change_percentage. knowledge: found and citations. Empty if the specialist or its tool failed."
         )
+    )
+    status: Literal["failed", "timeout"] | None = Field(
+        default=None,
+        description="Specialist failure status, if execution failed or timed out.",
+        exclude_if=lambda value: value is None,
     )
 
 

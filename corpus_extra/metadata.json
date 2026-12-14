@@ -1,0 +1,26 @@
+[
+  {
+    "filename": "fertiliser_subsidy_circular_2025_old.pdf",
+    "category": "policy",
+    "status": "old",
+    "effective_from": "2025-09-01",
+    "effective_until": "2026-09-01",
+    "source_starter_pdf": "fertiliser_subsidy_circular_2026.pdf"
+  },
+  {
+    "filename": "paddy_cultivation_guide_2024_old.pdf",
+    "category": "cultivation_guide",
+    "status": "old",
+    "effective_from": "2024-01-01",
+    "effective_until": "2025-09-01",
+    "source_starter_pdf": "paddy_cultivation_guide.pdf"
+  },
+  {
+    "filename": "minneriya_field_records_2025_old.pdf",
+    "category": "farm_record",
+    "status": "old",
+    "effective_from": "2025-09-01",
+    "effective_until": "2026-09-01",
+    "source_starter_pdf": "minneriya_field_records_2026.pdf"
+  }
+]

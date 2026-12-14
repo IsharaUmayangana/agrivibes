@@ -589,3 +589,436 @@ def test_weather_source_failure_is_not_treated_as_success(
     assert "AttributeError" not in (
         body["findings"]["weather"]["summary"]
     )
+
+
+
+def test_knowledge_rejects_unsupported_citation(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    invalid_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content=(
+                    "The knowledge answer could not be verified."
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+            # Recovery attempt searches again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # Recovery also produces an unsupported citation.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    finding = body["findings"]["knowledge"]
+
+    assert finding["status"] == "failed"
+    assert finding["data"]["found"] is False
+    assert finding["data"]["citations"] == []
+    assert "unsupported citations" in finding["summary"]
+
+    assert body["missing"] == ["knowledge"]
+    assert valid_id not in finding["summary"]
+
+
+def test_final_answer_preserves_verified_knowledge_citations(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    corrupted_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content=(
+                    "Claims close on 15 November 2026. "
+                    f"[{corrupted_id}]"
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    assert body["answer"] == (
+        f"Claims close on 15 November 2026. [{valid_id}]"
+    )
+
+    assert body["findings"]["knowledge"]["data"]["citations"] == [
+        valid_id
+    ]
+
+    assert body["missing"] == []
+    assert f"[{corrupted_id}]" not in body["answer"]
+
+
+
+def test_final_answer_preserves_historical_disclosure(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+
+    specialist_sentence = (
+        "According to the fictional historical circular, "
+        "claims close on 15 November 2026."
+    )
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {
+                    "question": "When do subsidy claims close?",
+                },
+            )),
+            AIMessage(
+                content=(
+                    "Claims close on 15 November 2026. "
+                    f"[{valid_id}]"
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": specialist_sentence,
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    assert body["answer"] == (
+        f"{specialist_sentence} [{valid_id}]"
+    )
+
+    assert "fictional historical" in body["answer"]
+    assert body["missing"] == []
+    assert body["tools_called"] == ["ask_knowledge_agent"]
+
+
+
+def test_knowledge_recovers_from_unsupported_citation(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    invalid_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content="Claims close on 15 November 2026."
+            ),
+        ],
+        knowledge=[
+            # First attempt: retrieve a real passage.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # First attempt: use an invalid citation.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+            # Recovery attempt: search again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # Recovery attempt: cite the actual retrieved ID.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+    finding = body["findings"]["knowledge"]
+
+    assert finding.get("status") is None
+    assert finding["data"]["found"] is True
+    assert finding["data"]["citations"] == [valid_id]
+
+    assert valid_id in finding["summary"]
+    assert invalid_id not in finding["summary"]
+
+    assert body["missing"] == []
+    assert body["answer"] == finding["summary"]
+    assert body["tools_called"] == ["ask_knowledge_agent"]
+
+
+
+def test_knowledge_reviews_evidence_after_found_false(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(content="The claim deadline is available."),
+        ],
+        knowledge=[
+            # Initial search retrieves evidence.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            # FieldOracle initially overlooks it.
+            calls((
+                "CitedAnswer",
+                {
+                    "found": False,
+                    "sentences": [],
+                },
+            )),
+            # One review attempt searches again.
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+    finding = body["findings"]["knowledge"]
+
+    assert finding.get("status") is None
+    assert finding["data"]["found"] is True
+    assert finding["data"]["citations"] == [valid_id]
+    assert body["missing"] == []
+    assert body["answer"] == finding["summary"]
+
+
+
+def test_knowledge_does_not_retry_without_retrieved_evidence(
+    client,
+    vector_store,
+):
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "What does an unknown policy say?"},
+            )),
+            AIMessage(
+                content="The knowledge base does not cover this."
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "unknown policy",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": False,
+                    "sentences": [],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "What does an unknown policy say?")
+
+    finding = body["findings"]["knowledge"]
+
+    assert finding["data"]["found"] is False
+    assert finding["data"]["citations"] == []
+    assert finding.get("status") is None
+    assert body["missing"] == []
+
+    assert len(models["knowledge"].received) == 2

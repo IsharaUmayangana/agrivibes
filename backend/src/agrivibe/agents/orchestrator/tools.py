@@ -16,6 +16,11 @@ from langgraph.types import Command
 
 from agrivibe.agents.fieldsat import FieldContext
 from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, Finding, Requirements
+from agrivibe.core.citations import (
+    current_turn,
+    retrieved_chunks,
+    validate_citations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -191,17 +196,121 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 top dressing due for Bg 300 sown on 2 October 2026?"
         """
         task = brief(question, runtime.state.get("requirements"))
+
         try:
             async with asyncio.timeout(specialist_timeout_s):
-                result = await knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
-            answer = result["structured_response"]  # a CitedAnswer
-            # Each sentence followed by the passages it cites, and every cited id once, in order.
-            text = " ".join(f"{s.sentence} [{', '.join(s.citations)}]" for s in answer.sentences)
-            citations = list(dict.fromkeys(c for s in answer.sentences for c in s.citations))
-            finding = Finding(
-                summary=text if answer.found and text else "The knowledge base does not cover this.",
-                data={"found": answer.found, "citations": citations},
-            )
+                result = await knowledge_agent.ainvoke(
+                    {"messages": [{"role": "user", "content": task}]}
+                )
+
+                answer = result["structured_response"]
+                messages = current_turn(result["messages"])
+                chunks = retrieved_chunks(messages)
+
+                validated = (
+                    validate_citations(answer.sentences, chunks)
+                    if answer.found
+                    else []
+                )
+
+                invalid_first = answer.found and validated is None
+                unverified_first = not answer.found and bool(chunks)
+
+                if invalid_first or unverified_first:
+                    if invalid_first:
+                        reason = (
+                            "Your previous answer contained unsupported citation IDs. "
+                            "Search again and cite only exact passage IDs returned "
+                            "by search_knowledge."
+                        )
+                    else:
+                        reason = (
+                            "Your previous answer said no evidence was available, "
+                            "but the search returned passages. Review whether those "
+                            "passages actually answer the question. Search again "
+                            "with a more specific query if necessary."
+                        )
+
+                    recovery_task = (
+                        f"{task}\n\n"
+                        f"{reason}\n"
+                        "Answer only when retrieved evidence supports the answer. "
+                        "Keep historical, fictional and expiry qualifications. "
+                        "If the evidence is insufficient, return found=false "
+                        "with no sentences. Never invent citations."
+                    )
+
+                    result = await knowledge_agent.ainvoke(
+                        {
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": recovery_task,
+                                }
+                            ]
+                        }
+                    )
+
+                    answer = result["structured_response"]
+                    messages = current_turn(result["messages"])
+                    chunks = retrieved_chunks(messages)
+
+                    validated = (
+                        validate_citations(answer.sentences, chunks)
+                        if answer.found
+                        else []
+                    )
+
+                    if invalid_first and not answer.found:
+                        validated = None
+
+
+            if answer.found and validated is None:
+                finding = Finding(
+                    summary=(
+                        "The knowledge specialist returned unsupported citations. "
+                        "Its answer cannot be verified."
+                    ),
+                    data={"found": False, "citations": []},
+                    status="failed",
+                )
+            elif validated is None:
+                finding = Finding(
+                    summary=(
+                        "The knowledge specialist could not recover a "
+                        "verified answer after invalid citations."
+                    ),
+                    data={"found": False, "citations": []},
+                    status="failed",
+                )
+            else:
+                sentences = validated or []
+
+                text = " ".join(
+                    f"{s.sentence} [{', '.join(s.citations)}]"
+                    for s in sentences
+                )
+
+                citations = list(
+                    dict.fromkeys(
+                        citation
+                        for sentence in sentences
+                        for citation in sentence.citations
+                    )
+                )
+
+                finding = Finding(
+                    summary=(
+                        text
+                        if answer.found and text
+                        else "The knowledge base does not cover this."
+                    ),
+                    data={
+                        "found": bool(answer.found and text),
+                        "citations": citations,
+                    },
+                )
+
 
         except TimeoutError:
             logger.warning(

@@ -115,3 +115,153 @@ def test_reranked_citations_point_to_retrieved_record_ids(client, vector_store):
     # Sources come from the tool's artifact, so they keep its reranked order and carry the rerank score.
     assert [source["id"] for source in body["sources"]] == top
     assert [source["rerank_score"] for source in body["sources"]] == [scores[i] for i in top]
+
+
+def test_ask_normalizes_bracketed_citation_ids(client, vector_store):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    record_id = next(iter(vector_store.store))
+
+    use_agent(
+        vector_store,
+        [
+            search_call("fertilizer subsidy", "policy"),
+            answer_call(
+                True,
+                [
+                    {
+                        "sentence": "Applications use local offices.",
+                        "citations": [f"[{record_id}]"],
+                    }
+                ],
+            ),
+        ],
+    )
+
+    body = client.post(
+        "/ask",
+        json={"question": "Where do I apply?"},
+    ).json()
+
+    assert body["found"] is True
+    assert body["sentences"][0]["citations"] == [record_id]
+    assert body["sources"][0]["id"] == record_id
+
+    assert body["answer"] == (
+        f"Applications use local offices. [{record_id}]"
+    )
+
+
+def test_ask_rejects_citation_not_returned_by_search(
+    client, vector_store
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    use_agent(
+        vector_store,
+        [
+            search_call("fertilizer subsidy", "policy"),
+            answer_call(
+                True,
+                [
+                    {
+                        "sentence": "An unsupported policy claim.",
+                        "citations": ["invented-policy-0"],
+                    }
+                ],
+            ),
+        ],
+    )
+
+    body = client.post(
+        "/ask",
+        json={"question": "What is the policy?"},
+    ).json()
+
+    assert body["found"] is False
+    assert body["answer"] == NOT_FOUND
+    assert body["sentences"] == []
+    assert body["sources"] == []
+
+
+def test_ask_rejects_uncited_sentences(client, vector_store):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    use_agent(
+        vector_store,
+        [
+            search_call("fertilizer subsidy", "policy"),
+            answer_call(
+                True,
+                [
+                    {
+                        "sentence": "A policy claim without evidence.",
+                        "citations": [],
+                    }
+                ],
+            ),
+        ],
+    )
+
+    body = client.post(
+        "/ask",
+        json={"question": "What is the policy?"},
+    ).json()
+
+    assert body["found"] is False
+    assert body["sources"] == []
+    assert body["sentences"] == []
+
+
+def test_ask_rejects_mixed_valid_and_invalid_citations(
+    client, vector_store
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    record_id = next(iter(vector_store.store))
+
+    use_agent(
+        vector_store,
+        [
+            search_call("fertilizer subsidy", "policy"),
+            answer_call(
+                True,
+                [
+                    {
+                        "sentence": "A supported statement.",
+                        "citations": [record_id],
+                    },
+                    {
+                        "sentence": "An unsupported statement.",
+                        "citations": ["invented-policy-0"],
+                    },
+                ],
+            ),
+        ],
+    )
+
+    body = client.post(
+        "/ask",
+        json={"question": "Explain the policy."},
+    ).json()
+
+    assert body["found"] is False
+    assert body["answer"] == NOT_FOUND
+    assert body["sentences"] == []
+    assert body["sources"] == []
