@@ -720,3 +720,71 @@ def test_final_answer_preserves_verified_knowledge_citations(
 
     assert body["missing"] == []
     assert f"[{corrupted_id}]" not in body["answer"]
+
+
+
+def test_final_answer_preserves_historical_disclosure(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+
+    specialist_sentence = (
+        "According to the fictional historical circular, "
+        "claims close on 15 November 2026."
+    )
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {
+                    "question": "When do subsidy claims close?",
+                },
+            )),
+            AIMessage(
+                content=(
+                    "Claims close on 15 November 2026. "
+                    f"[{valid_id}]"
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": specialist_sentence,
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    assert body["answer"] == (
+        f"{specialist_sentence} [{valid_id}]"
+    )
+
+    assert "fictional historical" in body["answer"]
+    assert body["missing"] == []
+    assert body["tools_called"] == ["ask_knowledge_agent"]
