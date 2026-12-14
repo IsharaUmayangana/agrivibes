@@ -63,7 +63,7 @@ async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
     if use_pinecone:
         from agrivibe.db.vectorstore import create_vector_store
 
-        vector_store = create_vector_store(settings)
+        vector_store = create_vector_store(settings, namespace=os.getenv("EVALS_PINECONE_NAMESPACE") or None,)
     else:
         vector_store = FakeVectorStore()
     guards = specialist_guardrails(settings)

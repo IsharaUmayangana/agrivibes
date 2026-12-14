@@ -13,6 +13,7 @@ Writes evals/results/latest.json for evals.gate.
 import argparse
 import asyncio
 import json
+import os
 import statistics
 import time
 from datetime import UTC, datetime
@@ -44,11 +45,28 @@ class Runner:
             # service.tracer before its first await, so concurrent items can't swap it mid-call.
             service.tracer = CallbackHandler(public_key=self.settings.langfuse_public_key)
         reply = await service.chat(item.input, user_id=f"eval-{item.id}-{tag}")
-        return {"answer": reply.answer, "tools": reply.tools_called, "evidence": evidence_text(reply.findings),
-                "guardrails": reply.guardrails}
+        return {
+            "answer": reply.answer,
+            "tools": reply.tools_called,
+            "evidence": evidence_text(reply.findings),
+            "guardrails": reply.guardrails,
+            "missing": reply.missing,
+        }
 
     async def score(self, item: Item, output: dict) -> dict[str, tuple[bool, str]]:
         checks = deterministic_checks(item, output["answer"], output["tools"])
+
+        if "case6" in item.tags and "knowledge" in item.tags:
+            missing = output.get("missing", [])
+
+            checks["knowledge_completed"] = (
+                "knowledge" not in missing,
+                (
+                    "knowledge specialist completed"
+                    if "knowledge" not in missing
+                    else "knowledge specialist failed or timed out"
+                ),
+            )
         if all(ok for ok, _ in checks.values()):  # the judge only scores what code can't
             verdict = await self.judge.grade(item.input, output["answer"], item.rubric, output["evidence"])
             checks["judge"] = (verdict.passed, verdict.reason)
@@ -58,8 +76,11 @@ class Runner:
 
 
 def item_result(item: Item, output: dict, checks: dict) -> dict:
-    return {"pass": all(ok for ok, _ in checks.values()), "answer": output["answer"], "tools": output["tools"],
-            "guardrails": output["guardrails"], "checks": {k: {"pass": ok, "reason": r} for k, (ok, r) in checks.items()}}
+    return {
+        "pass": all(ok for ok, _ in checks.values()), "answer": output["answer"], "tools": output["tools"],
+        "guardrails": output["guardrails"], "checks": {k: {"pass": ok, "reason": r} for k, (ok, r) in checks.items()},
+        "evidence": output["evidence"], "missing": output.get("missing", []),
+    }
 
 
 def errored(item: Item, reason: str) -> dict:
@@ -152,6 +173,20 @@ def print_table(summary: dict) -> None:
 async def main(args) -> None:
     settings = get_settings()
     items = load_items(args.set)
+
+    if any("case6" in item.tags for item in items):
+        namespace = os.getenv("EVALS_PINECONE_NAMESPACE")
+
+        if args.no_pinecone or not pinecone_available(settings):
+            raise RuntimeError(
+                "Case 6 evaluations require a Pinecone connection."
+            )
+
+        if namespace != "agrivibe-case6-integration":
+            raise RuntimeError(
+                "Case 6 evaluations must use the isolated "
+                "'agrivibe-case6-integration' namespace."
+            )
     use_pinecone = pinecone_available(settings) and not args.no_pinecone
     if not use_pinecone:
         items = [i for i in items if "knowledge" not in i.tags]
@@ -173,7 +208,10 @@ async def main(args) -> None:
     print_table(summary)
     RESULTS.mkdir(exist_ok=True)
     out = RESULTS / (args.out or "latest.json")
-    out.write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    out.write_text(
+        json.dumps(summary, indent=1, ensure_ascii=False),
+        encoding="utf-8",
+    )
     print(f"\nWrote {out.relative_to(Path.cwd()) if out.is_relative_to(Path.cwd()) else out}")
     if langfuse is not None:
         langfuse.flush()

@@ -15,7 +15,7 @@ from agrivibe.core.reranker import Reranker, rerank
 Category = Literal["cultivation_guide", "policy", "farm_record"]
 
 
-def create_vector_store(settings: Settings) -> PineconeVectorStore:
+def create_vector_store(settings: Settings, *, namespace: str | None = None,) -> PineconeVectorStore:
     """Connects to the Pinecone index, creating it on first run.
 
     The index dimension must match the embedding model, so changing
@@ -23,6 +23,7 @@ def create_vector_store(settings: Settings) -> PineconeVectorStore:
 
     Args:
         settings: Application settings with the API keys and index details.
+        namespace: The namespace to use for the vector store.
 
     Returns:
         A vector store that embeds text with OpenAI and stores it in Pinecone.
@@ -41,7 +42,13 @@ def create_vector_store(settings: Settings) -> PineconeVectorStore:
             spec=ServerlessSpec(cloud=settings.pinecone_cloud, region=settings.pinecone_region),
         )
 
-    return PineconeVectorStore(index=pc.Index(settings.pinecone_index), embedding=embeddings)
+    namespace_kwargs = (
+        {"namespace": namespace}
+        if namespace is not None
+        else {}
+    )
+
+    return PineconeVectorStore(index=pc.Index(settings.pinecone_index), embedding=embeddings, **namespace_kwargs,)
 
 
 def search_chunks(
