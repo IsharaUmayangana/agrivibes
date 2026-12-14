@@ -154,6 +154,7 @@ class KnowledgeService:
                 doc_id=doc.metadata.get("doc_id"),
                 status=doc.metadata.get("status"),
                 effective_from=doc.metadata.get("effective_from"),
+                effective_until=doc.metadata.get("effective_until"),
             )
             for doc, score in search_chunks(
                 self.vector_store,

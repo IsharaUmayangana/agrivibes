@@ -113,6 +113,7 @@ def to_source(doc: Document) -> Source:
         doc_id=meta.get("doc_id"),
         status=meta.get("status"),
         effective_from=meta.get("effective_from"),
+        effective_until=meta.get("effective_until"),
     )
 
 

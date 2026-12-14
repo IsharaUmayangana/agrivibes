@@ -62,6 +62,7 @@ class Source(BaseModel):
     doc_id: str | None = None
     status: DocumentStatus | None = None
     effective_from: date | None = None
+    effective_until: date | None = None
 
 
 class SearchHit(Source):

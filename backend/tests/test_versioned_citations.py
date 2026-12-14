@@ -52,3 +52,22 @@ def test_unversioned_document_does_not_invent_metadata():
 
     assert "Status:" not in passage
     assert "Effective from:" not in passage
+
+
+def test_passage_includes_validity_end_date():
+    document = versioned_document()
+    document.metadata["effective_until"] = "2027-01-01"
+
+    passage = format_passages([document])
+
+    assert "Effective from: 2026-01-01" in passage
+    assert "Effective until (exclusive): 2027-01-01" in passage
+
+
+def test_source_exposes_validity_end_date():
+    document = versioned_document()
+    document.metadata["effective_until"] = "2027-01-01"
+
+    source = to_source(document)
+
+    assert source.effective_until.isoformat() == "2027-01-01"

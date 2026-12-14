@@ -16,8 +16,8 @@ def format_passages(docs: list[Document]) -> str:
 
     Returns:
         One block per chunk, headed by `[id] source, page N`, followed
-        by available document ID, status, effective date, and passage
-        text. The record ID remains available for exact citations.
+        by available document ID, status, effective date, optional validity end date,
+        and passage text. The record ID remains available for exact citations.
     """
     if not docs:
         return "No passages found."
@@ -38,6 +38,11 @@ def format_passages(docs: list[Document]) -> str:
 
         if effective_from := meta.get("effective_from"):
             version_details.append(f"Effective from: {effective_from}")
+
+        if effective_until := meta.get("effective_until"):
+            version_details.append(
+                f"Effective until (exclusive): {effective_until}"
+            )
 
         blocks.append(
             "\n".join([
