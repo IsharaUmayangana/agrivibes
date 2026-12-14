@@ -206,12 +206,6 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
                 answer = result["structured_response"]
                 messages = current_turn(result["messages"])
                 chunks = retrieved_chunks(messages)
-                print(
-                    "DEBUG INITIAL:",
-                    "found=", answer.found,
-                    "chunks=", list(chunks),
-                )
-
 
                 validated = (
                     validate_citations(answer.sentences, chunks)
