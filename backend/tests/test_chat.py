@@ -654,3 +654,69 @@ def test_knowledge_rejects_unsupported_citation(
 
     assert body["missing"] == ["knowledge"]
     assert valid_id not in finding["summary"]
+
+
+def test_final_answer_preserves_verified_knowledge_citations(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    corrupted_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content=(
+                    "Claims close on 15 November 2026. "
+                    f"[{corrupted_id}]"
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [valid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    assert body["answer"] == (
+        f"Claims close on 15 November 2026. [{valid_id}]"
+    )
+
+    assert body["findings"]["knowledge"]["data"]["citations"] == [
+        valid_id
+    ]
+
+    assert body["missing"] == []
+    assert f"[{corrupted_id}]" not in body["answer"]

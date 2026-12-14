@@ -1,3 +1,4 @@
+import re
 from uuid import uuid4
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -21,6 +22,36 @@ def tools_called(messages: list[BaseMessage]) -> list[str]:
         the specialist's run.
     """
     return [call["name"] for message in messages if isinstance(message, AIMessage) for call in message.tool_calls]
+
+
+def preserve_knowledge_citations(
+    answer: str,
+    findings: dict,
+) -> str:
+    """Use verified knowledge text if final citation IDs were changed."""
+    if set(findings) != {"knowledge"}:
+        return answer
+
+    finding = findings["knowledge"]
+    data = finding.get("data") or {}
+
+    if not data.get("found") or finding.get("status"):
+        return answer
+
+    expected = set(data.get("citations") or [])
+    if not expected:
+        return answer
+
+    actual = {
+        citation.strip()
+        for bracket in re.findall(r"\[([^\[\]]+)\]", answer)
+        for citation in bracket.split(",")
+    }
+
+    if actual != expected:
+        return finding["summary"]
+
+    return answer
 
 
 class ChatService:
@@ -80,7 +111,10 @@ class ChatService:
             if finding.get("status") in {"failed", "timeout"}
         ]
 
-        answer = result["messages"][-1].text
+        answer = preserve_knowledge_citations(
+            result["messages"][-1].text,
+            findings,
+        )
 
         if missing:
             unavailable = ", ".join(
