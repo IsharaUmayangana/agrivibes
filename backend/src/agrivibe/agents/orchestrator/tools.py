@@ -16,6 +16,11 @@ from langgraph.types import Command
 
 from agrivibe.agents.fieldsat import FieldContext
 from agrivibe.agents.orchestrator.memory import AgriVibeState, FarmerContext, Finding, Requirements
+from agrivibe.core.citations import (
+    current_turn,
+    retrieved_chunks,
+    validate_citations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -194,14 +199,53 @@ def make_specialist_tools(weather_agent, farm_context_agent, knowledge_agent, ad
         try:
             async with asyncio.timeout(specialist_timeout_s):
                 result = await knowledge_agent.ainvoke({"messages": [{"role": "user", "content": task}]})
-            answer = result["structured_response"]  # a CitedAnswer
-            # Each sentence followed by the passages it cites, and every cited id once, in order.
-            text = " ".join(f"{s.sentence} [{', '.join(s.citations)}]" for s in answer.sentences)
-            citations = list(dict.fromkeys(c for s in answer.sentences for c in s.citations))
-            finding = Finding(
-                summary=text if answer.found and text else "The knowledge base does not cover this.",
-                data={"found": answer.found, "citations": citations},
+            answer = result["structured_response"]
+
+            messages = current_turn(result["messages"])
+            chunks = retrieved_chunks(messages)
+
+            validated = (
+                validate_citations(answer.sentences, chunks)
+                if answer.found
+                else []
             )
+
+            if answer.found and validated is None:
+                finding = Finding(
+                    summary=(
+                        "The knowledge specialist returned unsupported citations. "
+                        "Its answer cannot be verified."
+                    ),
+                    data={"found": False, "citations": []},
+                    status="failed",
+                )
+            else:
+                sentences = validated or []
+
+                text = " ".join(
+                    f"{s.sentence} [{', '.join(s.citations)}]"
+                    for s in sentences
+                )
+
+                citations = list(
+                    dict.fromkeys(
+                        citation
+                        for sentence in sentences
+                        for citation in sentence.citations
+                    )
+                )
+
+                finding = Finding(
+                    summary=(
+                        text
+                        if answer.found and text
+                        else "The knowledge base does not cover this."
+                    ),
+                    data={
+                        "found": bool(answer.found and text),
+                        "citations": citations,
+                    },
+                )
 
         except TimeoutError:
             logger.warning(

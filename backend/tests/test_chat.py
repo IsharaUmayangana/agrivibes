@@ -589,3 +589,68 @@ def test_weather_source_failure_is_not_treated_as_success(
     assert "AttributeError" not in (
         body["findings"]["weather"]["summary"]
     )
+
+
+
+def test_knowledge_rejects_unsupported_citation(
+    client,
+    vector_store,
+):
+    upload(
+        client,
+        "fertiliser_subsidy_circular_2026.pdf",
+        "policy",
+    )
+
+    valid_id = next(iter(vector_store.store))
+    invalid_id = f"f {valid_id}"
+
+    use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls((
+                "ask_knowledge_agent",
+                {"question": "When do subsidy claims close?"},
+            )),
+            AIMessage(
+                content=(
+                    "The knowledge answer could not be verified."
+                )
+            ),
+        ],
+        knowledge=[
+            calls((
+                "search_knowledge",
+                {
+                    "query": "subsidy claim deadline",
+                    "category": "policy",
+                },
+            )),
+            calls((
+                "CitedAnswer",
+                {
+                    "found": True,
+                    "sentences": [
+                        {
+                            "sentence": (
+                                "Claims close on 15 November 2026."
+                            ),
+                            "citations": [invalid_id],
+                        },
+                    ],
+                },
+            )),
+        ],
+    )
+
+    body = chat(client, "When do subsidy claims close?")
+
+    finding = body["findings"]["knowledge"]
+
+    assert finding["status"] == "failed"
+    assert finding["data"]["found"] is False
+    assert finding["data"]["citations"] == []
+    assert "unsupported citations" in finding["summary"]
+
+    assert body["missing"] == ["knowledge"]
+    assert valid_id not in finding["summary"]
