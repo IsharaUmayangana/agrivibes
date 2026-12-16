@@ -49,7 +49,7 @@ cd fieldsat && uv run pytest
 
 ## Live Demo
 
-- **Demo Video (5–8 minutes):** [Watch AgriVibe Demonstration](https://drive.google.com/drive/u/0/folders/1Jwyziadeou5DFLcM4cj0QL5KfpxxVIbj)
+- **Demo Video (5–8 minutes):** [Watch AgriVibe Demonstration](https://drive.google.com/file/d/1Ohx2D-B3rNS7KUdwcks041qggqqnyqk9/view?usp=drive_link)
 - **Deployed Application:** [Launch AgriVibe](http://13.239.22.200:7860/)
 - **Source Code:** [GitHub Repository](https://github.com/IsharaUmayangana/agrivibes)
 
