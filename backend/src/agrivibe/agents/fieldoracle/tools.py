@@ -80,10 +80,18 @@ def make_search_tool(vector_store: VectorStore, k: int, reranker: Reranker | Non
             category: Limit the search to one document class. cultivation_guide covers how to grow a
                 crop. policy covers government circulars, subsidies and mandates. farm_record covers
                 what happened on a specific registered field. Leave empty to search everything.
-            include_old: Set True for historical questions to search both old
-                and current documents. Defaults to False for current-only search.
-            as_of: Historical cutoff date. Requires include_old=True.
-                Use YYYY-MM-DD; only documents effective by that date qualify.
+            include_old: Set True for ANY question about a past date,
+                previous growing season, old circular, superseded policy,
+                or historical farm record, even when the user does not
+                explicitly say "old". Set False for current or undated
+                questions. When True, both old and current documents
+                may be retrieved, subject to temporal filtering.
+
+            as_of: Historical cutoff date in YYYY-MM-DD format.
+                Requires include_old=True. Documents must have become
+                effective by this date and must not have reached their
+                recorded effective_until date. Omit when no reliable
+                historical cutoff can be determined.
 
         Returns:
             The passages as text for the model, and the documents themselves as the artifact.
