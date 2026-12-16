@@ -47,6 +47,13 @@ cd frontend && uv run pytest
 cd fieldsat && uv run pytest
 ```
 
+## Live Demo
+
+- **Demo Video (5–8 minutes):** [Watch AgriVibe Demonstration](https://drive.google.com/drive/u/0/folders/1Jwyziadeou5DFLcM4cj0QL5KfpxxVIbj)
+- **Deployed Application:** [Launch AgriVibe](http://13.239.22.200:7860/)
+- **Source Code:** [GitHub Repository](https://github.com/IsharaUmayangana/agrivibes)
+
+
 ## Extension sprint: Case 2 + Case 6
 
 This fork extends the baseline AgriVibe system with (1) bounded specialist execution and read-only tool-result caching, and (2) version-aware Pinecone knowledge retrieval. See [extension design](docs/extension.md), [evaluation evidence](docs/evaluation.md), [deployment instructions](docs/deployment.md) and [demo outline](docs/demo-script.md).
