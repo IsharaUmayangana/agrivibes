@@ -23,7 +23,6 @@ def format_passages(docs: list[Document]) -> str:
         return "No passages found."
     blocks = []
     for doc in docs:
-
         meta = doc.metadata
 
         header = f"[{doc.id}] {meta['source']}, page {meta['page']}"
@@ -40,16 +39,16 @@ def format_passages(docs: list[Document]) -> str:
             version_details.append(f"Effective from: {effective_from}")
 
         if effective_until := meta.get("effective_until"):
-            version_details.append(
-                f"Effective until (exclusive): {effective_until}"
-            )
+            version_details.append(f"Effective until (exclusive): {effective_until}")
 
         blocks.append(
-            "\n".join([
-                header,
-                *version_details,
-                doc.page_content,
-            ])
+            "\n".join(
+                [
+                    header,
+                    *version_details,
+                    doc.page_content,
+                ]
+            )
         )
 
     return "\n\n".join(blocks)
@@ -66,6 +65,7 @@ def make_search_tool(vector_store: VectorStore, k: int, reranker: Reranker | Non
     Returns:
         The `search_knowledge` tool.
     """
+
     @tool(response_format="content_and_artifact", parse_docstring=True)
     def search_knowledge(
         query: str,
