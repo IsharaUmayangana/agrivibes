@@ -1022,3 +1022,75 @@ def test_knowledge_does_not_retry_without_retrieved_evidence(
     assert body["missing"] == []
 
     assert len(models["knowledge"].received) == 2
+
+
+
+def test_farm_context_failure_preserves_weather_and_missing_evidence(
+    client, vector_store
+):
+    """A failed satellite specialist must not discard weather evidence."""
+    _, models = use_orchestrator(
+        vector_store,
+        orchestrator=[
+            calls(("save_requirements", REQUIREMENTS)),
+            calls(
+                (
+                    "ask_farm_context_agent",
+                    {"task": "Check whether satellite imagery is reliable"},
+                ),
+                (
+                    "ask_weather_agent",
+                    {"task": "Check recent rainfall"},
+                ),
+            ),
+            AIMessage(
+                content=(
+                    "Satellite evidence is unavailable, so I cannot "
+                    "determine image quality or make an NDVI assessment. "
+                    "Weather information indicates heavy rain. "
+                    "Please inspect the field when safe."
+                )
+            ),
+        ],
+        farm_context=[],  # Simulate a failed specialist.
+        weather=[
+            AIMessage(
+                content="Heavy rain was recorded during the past week."
+            )
+        ],
+    )
+
+    body = chat(
+        client,
+        "Can satellite images reliably show whether "
+        "my Minneriya field is stressed?",
+    )
+
+    # The orchestrator attempted both specialists.
+    assert len(models["farm_context"].received) >= 1
+    # Weather successfully completed.
+    assert models["weather"].calls >= 1
+
+    # Farm Context failed but Weather succeeded.
+    assert body["missing"] == ["farm_context"]
+
+    assert "farm_context" in body["findings"]
+    assert body["findings"]["farm_context"]["data"] == {}
+
+    assert "weather" in body["findings"]
+    assert "Heavy rain" in body["findings"]["weather"]["summary"]
+
+    # Successful evidence remains available.
+    assert "heavy rain" in body["answer"].lower()
+
+    # The scripted farmer-facing response preserves uncertainty.
+    assert "satellite evidence is unavailable" in body["answer"].lower()
+    assert "cannot determine image quality" in body["answer"].lower()
+
+    # The API adds a missing-specialist warning.
+    assert "Farm Context" in body["answer"]
+    assert "The answer may be incomplete." in body["answer"]
+
+    # Both specialist calls are recorded.
+    assert "ask_farm_context_agent" in body["tools_called"]
+    assert "ask_weather_agent" in body["tools_called"]
