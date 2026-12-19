@@ -46,11 +46,30 @@ class Item:
 
 
 def load_items(subset: str) -> list[Item]:
-    """The golden items: 'smoke' (CI), 'full' (everything), or one item id."""
-    items = [Item(**json.loads(line)) for line in GOLDEN.read_text().splitlines() if line.strip()]
+    """Load smoke, full, Case 2, Case 6, or one golden item."""
+    items = [
+        Item(**json.loads(line))
+        for line in GOLDEN.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
     if subset == "full":
-        return items
-    return [i for i in items if subset in i.tags or i.id == subset]
+        selected = items
+    elif subset == "case2":
+        selected = [i for i in items if i.id.startswith("c2-")]
+    else:
+        selected = [
+            i for i in items
+            if subset in i.tags or i.id == subset
+        ]
+
+    if not selected:
+        raise ValueError(
+            f"No golden items matched evaluation set: {subset!r}"
+        )
+
+    return selected
+
 
 
 async def build_service(settings: Settings, use_pinecone: bool) -> ChatService:
