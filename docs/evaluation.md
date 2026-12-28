@@ -6,6 +6,7 @@
 ## 1. Coverage against assignment specification
 
 | Requirement | Verified evidence | Status |
+| Requirement | Verified evidence | Status |
 |---|---|---|
 | Case 2: specialist timeout, missing disclosure, TTL cache, validated settings | 127/127 backend tests, 14/14 targeted cache/settings tests; production 8s timeout verified; M05–M07 trace evidence | **Implemented / tested** |
 | Case 6: three synthetic PDFs, versioning, stable IDs, historical/current retrieval, citations, safe no-evidence handling | Local isolated namespace 14 vectors; golden suite; production historical tests M08–M10/M16–M19; FS/2026/07 successfully uploaded to deployed default namespace (HTTP 201, 2 chunks), current-only `/search` returned 2 current chunks, and M02 produced a cited current-document answer | **Implemented / tested**; legacy starter records lacking version metadata remain a caveat |
